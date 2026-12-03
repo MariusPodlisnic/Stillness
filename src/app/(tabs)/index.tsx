@@ -1,7 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import * as Haptics from 'expo-haptics';
 import {
+  ChevronRight,
   Flame,
   Moon,
   RefreshCw,
@@ -12,6 +14,7 @@ import {
 } from 'lucide-react-native';
 
 import { BreathingOrb } from '@/components/cozy/BreathingOrb';
+import { CategoryDetailModal } from '@/components/cozy/CategoryDetailModal';
 import {
   CozyBadge,
   CozyButton,
@@ -60,6 +63,7 @@ export default function TodayScreen() {
 
   const [quoteIdx, setQuoteIdx] = useState(0);
   const [previewVisible, setPreviewVisible] = useState(false);
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
 
   const filteredQuotes = useMemo(() => {
     const match = quotes.filter((q) => {
@@ -213,7 +217,7 @@ export default function TodayScreen() {
       {/* Daily Budgets */}
       <SectionHeader
         title="Today’s Budgets"
-        subtitle="Tracked locally across your categories"
+        subtitle="Tap a category for stats & quick budget edits"
         action={
           <Pressable
             onPress={() => void refreshSystemState()}
@@ -238,50 +242,65 @@ export default function TodayScreen() {
       ) : (
         <View style={{ gap: Spacing.md }}>
           {categorySummaries.map((summary) => (
-            <CozyCard key={summary.category.id} style={{ gap: 10 }}>
-              <View style={styles.catHeader}>
-                <View style={styles.catTitleRow}>
-                  <View
-                    style={[styles.catDot, { backgroundColor: summary.category.color }]}
-                  />
-                  <Text style={[styles.catName, { color: palette.text }]}>
-                    {summary.category.name}
-                  </Text>
+            <Pressable
+              key={summary.category.id}
+              onPress={() => {
+                void Haptics.selectionAsync();
+                setSelectedCategoryId(summary.category.id);
+              }}
+              style={({ pressed }) => ({ opacity: pressed ? 0.86 : 1 })}
+            >
+              <CozyCard style={{ gap: 10 }}>
+                <View style={styles.catHeader}>
+                  <View style={styles.catTitleRow}>
+                    <View
+                      style={[styles.catDot, { backgroundColor: summary.category.color }]}
+                    />
+                    <Text style={[styles.catName, { color: palette.text }]}>
+                      {summary.category.name}
+                    </Text>
+                  </View>
+                  <View style={styles.catUsageRight}>
+                    <Text
+                      style={[
+                        styles.catUsageText,
+                        { color: summary.isExceeded ? palette.danger : palette.textSecondary },
+                      ]}
+                    >
+                      {formatDurationCompact(summary.usedMinutes)} /{' '}
+                      {formatDurationCompact(summary.limitMinutes)}
+                    </Text>
+                    <ChevronRight size={16} color={palette.textMuted} />
+                  </View>
                 </View>
-                <Text
-                  style={[
-                    styles.catUsageText,
-                    { color: summary.isExceeded ? palette.danger : palette.textSecondary },
-                  ]}
-                >
-                  {formatDurationCompact(summary.usedMinutes)} /{' '}
-                  {formatDurationCompact(summary.limitMinutes)}
-                </Text>
-              </View>
 
-              <CozyProgressBar progress={summary.ratio} />
-
-              <View style={styles.catFooter}>
-                <Text style={[styles.catMeta, { color: palette.textMuted }]}>
-                  {summary.apps.length === 0
-                    ? 'No apps assigned yet — add in Limits'
-                    : summary.apps
-                        .slice(0, 3)
-                        .map((a) => `${a.rule.appName} (${a.usedMinutes}m)`)
-                        .join(' · ')}
-                </Text>
-                <CozyBadge
-                  label={summary.effectiveDifficulty.toUpperCase()}
-                  tone={
-                    summary.effectiveDifficulty === 'hard'
-                      ? 'danger'
-                      : summary.effectiveDifficulty === 'medium'
-                        ? 'warning'
-                        : 'primary'
-                  }
+                <CozyProgressBar
+                  progress={summary.ratio}
+                  color={summary.isExceeded ? palette.danger : summary.category.color}
                 />
-              </View>
-            </CozyCard>
+
+                <View style={styles.catFooter}>
+                  <Text style={[styles.catMeta, { color: palette.textMuted }]}>
+                    {summary.apps.length === 0
+                      ? 'Tap to view stats or edit budget'
+                      : summary.apps
+                          .slice(0, 3)
+                          .map((a) => `${a.rule.appName} (${a.usedMinutes}m)`)
+                          .join(' · ')}
+                  </Text>
+                  <CozyBadge
+                    label={summary.effectiveDifficulty.toUpperCase()}
+                    tone={
+                      summary.effectiveDifficulty === 'hard'
+                        ? 'danger'
+                        : summary.effectiveDifficulty === 'medium'
+                          ? 'warning'
+                          : 'primary'
+                    }
+                  />
+                </View>
+              </CozyCard>
+            </Pressable>
           ))}
         </View>
       )}
@@ -314,6 +333,12 @@ export default function TodayScreen() {
         quoteAuthor={activeQuote.author}
         swapIdea={activeSwap}
         onClose={() => setPreviewVisible(false)}
+      />
+
+      <CategoryDetailModal
+        categoryId={selectedCategoryId}
+        onClose={() => setSelectedCategoryId(null)}
+        onManageApps={() => router.push('/(tabs)/limits')}
       />
     </CozyScreen>
   );
@@ -441,6 +466,11 @@ const styles = StyleSheet.create({
   catName: {
     fontSize: 16,
     fontWeight: '700',
+  },
+  catUsageRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
   catUsageText: {
     fontSize: 14,
