@@ -1,7 +1,12 @@
 import { Platform } from 'react-native';
 
 import { MOCK_POPULAR_APPS } from '@/db/seed';
-import { AppUsageSnapshot, InstalledAppInfo, PermissionStatus } from '@/types/stillness';
+import {
+  AppUsageSnapshot,
+  InstalledAppInfo,
+  PermissionStatus,
+  WeeklyUsagePayload,
+} from '@/types/stillness';
 
 /**
  * Compact rule bundle pushed to the native background monitor service
@@ -36,6 +41,17 @@ export interface NativeMonitorConfig {
   }[];
   quotes: { text: string; author: string }[];
   swapIdeas: string[];
+  theme: {
+    background: string;
+    surface: string;
+    border: string;
+    text: string;
+    textMuted: string;
+    primary: string;
+    primarySoft: string;
+    primaryText: string;
+    surfaceSubtle: string;
+  };
 }
 
 interface NativeStillnessMonitorModule {
@@ -45,6 +61,7 @@ interface NativeStillnessMonitorModule {
   requestNotificationPermission(): Promise<boolean>;
   getInstalledApps(): Promise<InstalledAppInfo[]>;
   getTodayUsageStats(): Promise<AppUsageSnapshot[]>;
+  getWeeklyUsageStats?: () => Promise<WeeklyUsagePayload>;
   syncMonitorConfig(configJson: string): Promise<boolean>;
   startMonitoringService(): Promise<boolean>;
   stopMonitoringService(): Promise<boolean>;
@@ -139,6 +156,18 @@ export const ScreenTimeBridge = {
       { packageName: 'com.google.android.youtube', usedMinutesToday: 12, lastUsedTimestamp: now - 1_800_000 },
       { packageName: 'com.supercell.clashroyale', usedMinutesToday: 15, lastUsedTimestamp: now - 3_600_000 },
     ];
+  },
+
+  async getWeeklyUsageStats(): Promise<WeeklyUsagePayload> {
+    const mod = getNativeModule();
+    if (mod && typeof mod.getWeeklyUsageStats === 'function') {
+      try {
+        return await mod.getWeeklyUsageStats();
+      } catch {
+        return { daily: [], hourly: [] };
+      }
+    }
+    return { daily: [], hourly: [] };
   },
 
   async syncMonitorConfig(config: NativeMonitorConfig): Promise<boolean> {

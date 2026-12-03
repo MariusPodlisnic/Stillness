@@ -6,18 +6,26 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 import android.os.Process
 import android.provider.Settings
+import android.util.Base64
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
 class StillnessMonitorModule : Module() {
+  private val iconCache = ConcurrentHashMap<String, String>()
+
   private val context: Context
     get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()
 
@@ -91,13 +99,21 @@ class StillnessMonitorModule : Module() {
 
         val appInfo = ri.activityInfo.applicationInfo
         val hint = inferCategoryHint(appInfo, pkg)
-        list.add(
-          mapOf(
-            "packageName" to pkg,
-            "appName" to label,
-            "categoryHint" to hint
-          )
-        )
+        val iconUri = iconCache[pkg] ?: run {
+          val encoded = encodeDrawableToDataUri(ri.loadIcon(pm))
+          if (encoded != null) {
+            iconCache[pkg] = encoded
+          }
+          encoded
+        }
+        val entry = HashMap<String, Any>()
+        entry["packageName"] = pkg
+        entry["appName"] = label
+        entry["categoryHint"] = hint
+        if (iconUri != null) {
+          entry["iconUri"] = iconUri
+        }
+        list.add(entry)
       }
 
       list.sortBy { (it["appName"] as String).lowercase() }
@@ -116,6 +132,46 @@ class StillnessMonitorModule : Module() {
           "lastUsedTimestamp" to entry.lastUsedMs
         )
       }
+    }
+
+    AsyncFunction("getWeeklyUsageStats") {
+      if (!hasUsageAccessPermission()) {
+        return@AsyncFunction mapOf(
+          "daily" to emptyList<Map<String, Any>>(),
+          "hourly" to emptyList<Map<String, Any>>()
+        )
+      }
+      val weekly = StillnessUsageTracker.queryWeeklyUsage(context)
+      val dailyList = ArrayList<Map<String, Any>>()
+      for ((dateKey, pkgMap) in weekly.dailyMinutes) {
+        for ((pkg, mins) in pkgMap) {
+          dailyList.add(
+            mapOf(
+              "dateKey" to dateKey,
+              "packageName" to pkg,
+              "usedMinutes" to mins
+            )
+          )
+        }
+      }
+
+      val hourlyList = ArrayList<Map<String, Any>>()
+      for ((hour, pkgMap) in weekly.hourlyMinutes) {
+        for ((pkg, mins) in pkgMap) {
+          hourlyList.add(
+            mapOf(
+              "hour" to hour,
+              "packageName" to pkg,
+              "usedMinutes" to mins
+            )
+          )
+        }
+      }
+
+      mapOf(
+        "daily" to dailyList,
+        "hourly" to hourlyList
+      )
     }
 
     AsyncFunction("syncMonitorConfig") { configJson: String ->
@@ -218,6 +274,24 @@ class StillnessMonitorModule : Module() {
       lower.contains("youtube") || lower.contains("musically") || lower.contains("tiktok") -> "video"
       lower.contains("instagram") || lower.contains("reddit") || lower.contains("twitter") || lower.contains("facebook") -> "social"
       else -> "other"
+    }
+  }
+
+  private fun encodeDrawableToDataUri(drawable: Drawable?): String? {
+    if (drawable == null) return null
+    return try {
+      val size = 64
+      val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+      val canvas = Canvas(bitmap)
+      drawable.setBounds(0, 0, size, size)
+      drawable.draw(canvas)
+      val out = ByteArrayOutputStream()
+      bitmap.compress(Bitmap.CompressFormat.PNG, 85, out)
+      bitmap.recycle()
+      val b64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+      "data:image/png;base64,$b64"
+    } catch (_: Throwable) {
+      null
     }
   }
 }

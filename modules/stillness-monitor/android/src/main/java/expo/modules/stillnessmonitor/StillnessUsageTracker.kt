@@ -74,6 +74,97 @@ object StillnessUsageTracker {
     val lastUsedMs: Long
   )
 
+  data class WeeklyUsageResult(
+    val dailyMinutes: Map<String, Map<String, Int>>, // dateKey -> (packageName -> minutes)
+    val hourlyMinutes: Map<Int, Map<String, Int>>    // hour 0..23 -> (packageName -> minutes)
+  )
+
+  private fun formatDateKey(timeMs: Long): String {
+    val cal = Calendar.getInstance()
+    cal.timeInMillis = timeMs
+    val y = cal.get(Calendar.YEAR)
+    val m = cal.get(Calendar.MONTH) + 1
+    val d = cal.get(Calendar.DAY_OF_MONTH)
+    return "%04d-%02d-%02d".format(y, m, d)
+  }
+
+  private fun getHourOfDay(timeMs: Long): Int {
+    val cal = Calendar.getInstance()
+    cal.timeInMillis = timeMs
+    return cal.get(Calendar.HOUR_OF_DAY)
+  }
+
+  /**
+   * Queries the past 7 local days of foreground intervals directly from Android's
+   * UsageStatsManager so 7-day charts and peak-hour insights work on Day 1.
+   * All aggregation stays strictly in-memory on-device.
+   */
+  fun queryWeeklyUsage(context: Context): WeeklyUsageResult {
+    val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
+      ?: return WeeklyUsageResult(emptyMap(), emptyMap())
+
+    val startCal = Calendar.getInstance().apply {
+      set(Calendar.HOUR_OF_DAY, 0)
+      set(Calendar.MINUTE, 0)
+      set(Calendar.SECOND, 0)
+      set(Calendar.MILLISECOND, 0)
+      add(Calendar.DAY_OF_YEAR, -6)
+    }
+    val startMs = startCal.timeInMillis
+    val endMs = System.currentTimeMillis()
+    val events = usm.queryEvents(startMs, endMs)
+      ?: return WeeklyUsageResult(emptyMap(), emptyMap())
+
+    val activeStart = HashMap<String, Long>()
+    val dailyMs = HashMap<String, HashMap<String, Long>>()
+    val hourlyMs = HashMap<Int, HashMap<String, Long>>()
+
+    fun recordInterval(pkg: String, fromMs: Long, toMs: Long) {
+      val clampedFrom = maxOf(fromMs, startMs)
+      val clampedTo = minOf(toMs, endMs)
+      val delta = clampedTo - clampedFrom
+      if (delta <= 0L || delta > 6 * 3_600_000L) return
+
+      val dateKey = formatDateKey(clampedFrom)
+      val dayMap = dailyMs.getOrPut(dateKey) { HashMap() }
+      dayMap[pkg] = (dayMap[pkg] ?: 0L) + delta
+
+      val hour = getHourOfDay(clampedFrom)
+      val hMap = hourlyMs.getOrPut(hour) { HashMap() }
+      hMap[pkg] = (hMap[pkg] ?: 0L) + delta
+    }
+
+    val event = UsageEvents.Event()
+    while (events.hasNextEvent()) {
+      events.getNextEvent(event)
+      val pkg = event.packageName ?: continue
+      when (event.eventType) {
+        UsageEvents.Event.ACTIVITY_RESUMED -> {
+          activeStart[pkg] = event.timeStamp
+        }
+        UsageEvents.Event.ACTIVITY_PAUSED,
+        UsageEvents.Event.ACTIVITY_STOPPED -> {
+          val started = activeStart.remove(pkg)
+          if (started != null) {
+            recordInterval(pkg, started, event.timeStamp)
+          }
+        }
+      }
+    }
+
+    for ((pkg, started) in activeStart) {
+      recordInterval(pkg, started, endMs)
+    }
+
+    val dailyMinutes = dailyMs.mapValues { (_, pkgMap) ->
+      pkgMap.mapValues { (_, ms) -> (ms / 60_000L).toInt() }.filterValues { it > 0 }
+    }
+    val hourlyMinutes = hourlyMs.mapValues { (_, pkgMap) ->
+      pkgMap.mapValues { (_, ms) -> (ms / 60_000L).toInt() }.filterValues { it > 0 }
+    }
+    return WeeklyUsageResult(dailyMinutes, hourlyMinutes)
+  }
+
   /**
    * Computes accurate local-midnight-to-now foreground duration per package
    * using UsageEvents (avoids UTC bucket drift from queryUsageStats).

@@ -42,6 +42,13 @@ public class StillnessMonitorModule: Module {
       return []
     }
 
+    AsyncFunction("getWeeklyUsageStats") { () -> [String: Any] in
+      return [
+        "daily": [],
+        "hourly": []
+      ]
+    }
+
     AsyncFunction("syncMonitorConfig") { (_ configJson: String) -> Bool in
       return true
     }

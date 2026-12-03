@@ -80,12 +80,31 @@ export interface InstalledAppInfo {
   packageName: string;
   appName: string;
   categoryHint?: 'social' | 'games' | 'video' | 'news' | 'other';
+  /** Base64 PNG data URI cached locally on-device from Android PackageManager */
+  iconUri?: string | null;
 }
 
 export interface AppUsageSnapshot {
   packageName: string;
   usedMinutesToday: number;
   lastUsedTimestamp: number;
+}
+
+export interface DailyPackageUsage {
+  dateKey: string; // YYYY-MM-DD
+  packageName: string;
+  usedMinutes: number;
+}
+
+export interface HourlyPackageUsage {
+  hour: number; // 0..23
+  packageName: string;
+  usedMinutes: number;
+}
+
+export interface WeeklyUsagePayload {
+  daily: DailyPackageUsage[];
+  hourly: HourlyPackageUsage[];
 }
 
 export interface PermissionStatus {

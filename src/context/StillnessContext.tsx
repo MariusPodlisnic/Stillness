@@ -6,7 +6,7 @@ import React, {
   useMemo,
   useState,
 } from 'react';
-import { AppState, AppStateStatus } from 'react-native';
+import { AppState, AppStateStatus, useColorScheme } from 'react-native';
 
 import {
   addCustomQuote as dbAddQuote,
@@ -30,6 +30,12 @@ import {
 import { DEFAULT_PREFERENCES } from '@/db/seed';
 import { resolveEntitlements } from '@/services/entitlements';
 import {
+  computeMilestoneProgress,
+  computePeakWindow,
+  MilestoneProgress,
+  PeakWindowInsight,
+} from '@/services/insights';
+import {
   buildNativeMonitorConfig,
   CategoryUsageSummary,
   computeCategorySummaries,
@@ -49,6 +55,7 @@ import {
   SwapActivity,
   TimeSchedule,
   UserPreferences,
+  WeeklyUsagePayload,
 } from '@/types/stillness';
 
 interface StillnessContextValue {
@@ -69,13 +76,17 @@ interface StillnessContextValue {
   coachMessages: CoachMessage[];
 
   installedApps: InstalledAppInfo[];
+  appIconsByPackage: Record<string, string>;
   usageSnapshots: AppUsageSnapshot[];
+  weeklyUsage: WeeklyUsagePayload;
   categorySummaries: CategoryUsageSummary[];
   permissions: PermissionStatus;
 
   totalTrackedMinutesToday: number;
   reclaimedMinutesToday: number;
   currentStreakDays: number;
+  peakScrollWindow: PeakWindowInsight | null;
+  milestoneProgress: MilestoneProgress;
 
   paywallVisible: boolean;
   paywallReason: string | null;
@@ -118,6 +129,7 @@ export function StillnessProvider({ children }: { children: React.ReactNode }) {
 
   const [installedApps, setInstalledApps] = useState<InstalledAppInfo[]>([]);
   const [usageSnapshots, setUsageSnapshots] = useState<AppUsageSnapshot[]>([]);
+  const [weeklyUsage, setWeeklyUsage] = useState<WeeklyUsagePayload>({ daily: [], hourly: [] });
   const [monitorRunning, setMonitorRunning] = useState(false);
   const [permissions, setPermissions] = useState<PermissionStatus>({
     usageAccess: false,
@@ -128,10 +140,21 @@ export function StillnessProvider({ children }: { children: React.ReactNode }) {
 
   const [paywallVisible, setPaywallVisible] = useState(false);
   const [paywallReason, setPaywallReason] = useState<string | null>(null);
+  const systemIsDark = useColorScheme() === 'dark';
 
   const entitlement = useMemo(() => resolveEntitlements(preferences), [preferences]);
   const isPro = entitlement.isPro;
   const hardModeLocked = useMemo(() => isHardModeLocked(preferences), [preferences]);
+
+  const appIconsByPackage = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const app of installedApps) {
+      if (app.iconUri) {
+        map[app.packageName] = app.iconUri;
+      }
+    }
+    return map;
+  }, [installedApps]);
 
   const hydrate = useCallback(async () => {
     const data = await loadAllLocalData();
@@ -147,15 +170,17 @@ export function StillnessProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshSystemState = useCallback(async () => {
-    const [perms, installed, usage, running] = await Promise.all([
+    const [perms, installed, usage, weekly, running] = await Promise.all([
       ScreenTimeBridge.getPermissionStatus(),
       ScreenTimeBridge.getInstalledApps(),
       ScreenTimeBridge.getTodayUsageStats(),
+      ScreenTimeBridge.getWeeklyUsageStats(),
       ScreenTimeBridge.isMonitoringRunning(),
     ]);
     setPermissions(perms);
     setInstalledApps(installed);
     setUsageSnapshots(usage);
+    setWeeklyUsage(weekly);
     setMonitorRunning(running);
   }, []);
 
@@ -174,16 +199,18 @@ export function StillnessProvider({ children }: { children: React.ReactNode }) {
       setCoachMessages(data.coachMessages);
       setReady(true);
 
-      const [perms, installed, usage, running] = await Promise.all([
+      const [perms, installed, usage, weekly, running] = await Promise.all([
         ScreenTimeBridge.getPermissionStatus(),
         ScreenTimeBridge.getInstalledApps(),
         ScreenTimeBridge.getTodayUsageStats(),
+        ScreenTimeBridge.getWeeklyUsageStats(),
         ScreenTimeBridge.isMonitoringRunning(),
       ]);
       if (!active) return;
       setPermissions(perms);
       setInstalledApps(installed);
       setUsageSnapshots(usage);
+      setWeeklyUsage(weekly);
       setMonitorRunning(running);
     }
     void bootstrap();
@@ -201,7 +228,7 @@ export function StillnessProvider({ children }: { children: React.ReactNode }) {
     return () => sub.remove();
   }, [refreshSystemState]);
 
-  // Keep native background monitor synchronized whenever rules/preferences change
+  // Keep native background monitor synchronized whenever rules/preferences/theme change
   useEffect(() => {
     if (!ready) return;
     const config = buildNativeMonitorConfig(
@@ -211,10 +238,11 @@ export function StillnessProvider({ children }: { children: React.ReactNode }) {
       schedules,
       quotes,
       swaps,
-      isPro
+      isPro,
+      systemIsDark
     );
     void ScreenTimeBridge.syncMonitorConfig(config);
-  }, [ready, preferences, categories, apps, schedules, quotes, swaps, isPro]);
+  }, [ready, preferences, categories, apps, schedules, quotes, swaps, isPro, systemIsDark]);
 
   const categorySummaries = useMemo(
     () => computeCategorySummaries(categories, apps, usageSnapshots, preferences.globalDifficulty),
@@ -270,6 +298,15 @@ export function StillnessProvider({ children }: { children: React.ReactNode }) {
     }
     return Math.max(1, streak);
   }, [dailyStats]);
+
+  const peakScrollWindow = useMemo(() => {
+    const trackedPackages = new Set(apps.filter((a) => a.enabled).map((a) => a.packageName));
+    return computePeakWindow(weeklyUsage.hourly, trackedPackages);
+  }, [apps, weeklyUsage.hourly]);
+
+  const milestoneProgress = useMemo(() => {
+    return computeMilestoneProgress(dailyStats, reclaimedMinutesToday, getTodayDateKey());
+  }, [dailyStats, reclaimedMinutesToday]);
 
   const openPaywall = useCallback((reason?: string) => {
     setPaywallReason(reason ?? null);
@@ -437,12 +474,16 @@ export function StillnessProvider({ children }: { children: React.ReactNode }) {
     dailyStats,
     coachMessages,
     installedApps,
+    appIconsByPackage,
     usageSnapshots,
+    weeklyUsage,
     categorySummaries,
     permissions,
     totalTrackedMinutesToday,
     reclaimedMinutesToday,
     currentStreakDays,
+    peakScrollWindow,
+    milestoneProgress,
     paywallVisible,
     paywallReason,
     openPaywall,

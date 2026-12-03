@@ -3,7 +3,9 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import {
+  Award,
   ChevronRight,
+  Clock,
   Flame,
   Moon,
   RefreshCw,
@@ -54,6 +56,8 @@ export default function TodayScreen() {
     totalTrackedMinutesToday,
     reclaimedMinutesToday,
     currentStreakDays,
+    peakScrollWindow,
+    milestoneProgress,
     monitorRunning,
     isNativeMonitorAvailable,
     permissions,
@@ -305,6 +309,77 @@ export default function TodayScreen() {
         </View>
       )}
 
+      {/* Peak Scrolling Window Insight (On-Device) */}
+      {peakScrollWindow ? (
+        <CozyCard style={{ gap: 10 }}>
+          <View style={styles.insightHeader}>
+            <View style={[styles.insightIcon, { backgroundColor: palette.accentSoft }]}>
+              <Clock size={16} color={palette.accent} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.insightEyebrow, { color: palette.accent }]}>
+                PEAK SCROLLING WINDOW
+              </Text>
+              <Text style={[styles.insightTitle, { color: palette.text }]}>
+                Most active around {peakScrollWindow.label}
+              </Text>
+            </View>
+          </View>
+          <Text style={[styles.insightBody, { color: palette.textSecondary }]}>
+            {peakScrollWindow.suggestion}
+          </Text>
+          <CozyButton
+            label="Adjust Time Schedules"
+            variant="secondary"
+            compact
+            onPress={() => router.push('/(tabs)/limits')}
+          />
+        </CozyCard>
+      ) : null}
+
+      {/* Time Reclaimed Milestones */}
+      <SectionHeader
+        title="Time Reclaimed"
+        subtitle={`${milestoneProgress.unlockedCount} milestone${
+          milestoneProgress.unlockedCount === 1 ? '' : 's'
+        } unlocked on-device`}
+      />
+      <CozyCard style={{ gap: 12 }}>
+        <View style={styles.insightHeader}>
+          <View style={[styles.insightIcon, { backgroundColor: palette.primarySoft }]}>
+            <Award size={18} color={palette.primary} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.insightTitle, { color: palette.text }]}>
+              {milestoneProgress.latestUnlocked
+                ? milestoneProgress.latestUnlocked.title
+                : 'First Milestone Ahead'}
+            </Text>
+            <Text style={[styles.insightBody, { color: palette.textMuted }]}>
+              {milestoneProgress.latestUnlocked
+                ? milestoneProgress.latestUnlocked.subtitle
+                : `Next up: ${milestoneProgress.nextMilestone.title}`}
+            </Text>
+          </View>
+          <CozyBadge
+            label={formatDurationCompact(milestoneProgress.totalReclaimedMinutes)}
+            tone="primary"
+          />
+        </View>
+
+        <CozyProgressBar progress={milestoneProgress.progressToNext} color={palette.primary} />
+
+        <View style={styles.milestoneFooter}>
+          <Text style={[styles.catMeta, { color: palette.textMuted }]}>
+            Next: {milestoneProgress.nextMilestone.title} (
+            {formatDurationCompact(milestoneProgress.nextMilestone.minutesRequired)})
+          </Text>
+          <Text style={[styles.milestonePct, { color: palette.primary }]}>
+            {Math.round(milestoneProgress.progressToNext * 100)}%
+          </Text>
+        </View>
+      </CozyCard>
+
       {/* Daily Motivation Quote Card */}
       <SectionHeader title="Quiet Reminder" subtitle="Tap for another gentle nudge" />
       <Pressable onPress={() => setQuoteIdx((i) => i + 1)}>
@@ -509,5 +584,41 @@ const styles = StyleSheet.create({
   quoteAuthor: {
     fontSize: 13,
     fontWeight: '600',
+  },
+  insightHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  insightIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  insightEyebrow: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+  },
+  insightTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    marginTop: 1,
+  },
+  insightBody: {
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  milestoneFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  milestonePct: {
+    fontSize: 12,
+    fontWeight: '700',
   },
 });

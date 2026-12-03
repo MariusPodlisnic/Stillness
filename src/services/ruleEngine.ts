@@ -1,3 +1,4 @@
+import { PALETTES } from '@/theme/tokens';
 import {
   AppRule,
   AppUsageSnapshot,
@@ -116,10 +117,18 @@ export function buildNativeMonitorConfig(
   schedules: TimeSchedule[],
   quotes: QuoteItem[],
   swaps: SwapActivity[],
-  isPro: boolean
+  isPro: boolean,
+  systemIsDark: boolean = false
 ): NativeMonitorConfig {
   const effectiveGlobal: DifficultyLevel =
     !isPro && preferences.globalDifficulty === 'hard' ? 'medium' : preferences.globalDifficulty;
+
+  const palette =
+    preferences.themeId === 'system'
+      ? systemIsDark
+        ? PALETTES.hearth
+        : PALETTES.linen
+      : (PALETTES[preferences.themeId] ?? PALETTES.linen);
 
   const matchingQuotes = quotes.filter((q) => {
     if (preferences.quoteTone === 'custom') return q.isCustom;
@@ -160,6 +169,17 @@ export function buildNativeMonitorConfig(
     })),
     quotes: activeQuotes.map((q) => ({ text: q.text, author: q.author })),
     swapIdeas: swaps.map((s) => s.title),
+    theme: {
+      background: palette.background,
+      surface: palette.surface,
+      border: palette.border,
+      text: palette.text,
+      textMuted: palette.textMuted,
+      primary: palette.primary,
+      primarySoft: palette.primarySoft,
+      primaryText: palette.primaryText,
+      surfaceSubtle: palette.surfaceSubtle,
+    },
   };
 }
 

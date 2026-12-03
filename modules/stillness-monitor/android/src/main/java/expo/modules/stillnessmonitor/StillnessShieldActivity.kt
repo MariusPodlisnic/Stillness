@@ -9,10 +9,10 @@ import android.os.Bundle
 import android.os.CountDownTimer
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import org.json.JSONObject
 
 class StillnessShieldActivity : Activity() {
 
@@ -42,14 +42,21 @@ class StillnessShieldActivity : Activity() {
       ?: "Step away for a glass of water and 5 slow breaths."
     isPreview = intent.getBooleanExtra(EXTRA_IS_PREVIEW, false)
 
-    val linenBg = Color.parseColor("#F6F1E9")
-    val cardBg = Color.parseColor("#FCF9F4")
-    val cardBorder = Color.parseColor("#E5DCCD")
-    val inkText = Color.parseColor("#2F2A25")
-    val mutedText = Color.parseColor("#6E655D")
-    val sagePrimary = Color.parseColor("#567461")
-    val sageSoft = Color.parseColor("#E3ECE6")
-    val subtleBg = Color.parseColor("#EFE8DC")
+    val themeObj = loadThemeFromConfig()
+    val linenBg = parseHex(themeObj?.optString("background"), "#F6F1E9")
+    val cardBg = parseHex(themeObj?.optString("surface"), "#FCF9F4")
+    val cardBorder = parseHex(themeObj?.optString("border"), "#E5DCCD")
+    val inkText = parseHex(themeObj?.optString("text"), "#2F2A25")
+    val mutedText = parseHex(themeObj?.optString("textMuted"), "#6E655D")
+    val sagePrimary = parseHex(themeObj?.optString("primary"), "#567461")
+    val sageSoft = parseHex(themeObj?.optString("primarySoft"), "#E3ECE6")
+    val primaryText = parseHex(themeObj?.optString("primaryText"), "#FCF9F4")
+    val subtleBg = parseHex(themeObj?.optString("surfaceSubtle"), "#EFE8DC")
+
+    @Suppress("DEPRECATION")
+    window.statusBarColor = linenBg
+    @Suppress("DEPRECATION")
+    window.navigationBarColor = linenBg
 
     val root = LinearLayout(this).apply {
       orientation = LinearLayout.VERTICAL
@@ -110,7 +117,7 @@ class StillnessShieldActivity : Activity() {
     val closeButton = Button(this).apply {
       text = if (isPreview) "Return to Stillness" else "Return to Calm (Home)"
       isAllCaps = false
-      setTextColor(Color.parseColor("#FCF9F4"))
+      setTextColor(primaryText)
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
       typeface = Typeface.DEFAULT_BOLD
       background = roundedRect(sagePrimary, dp(16), 0, Color.TRANSPARENT)
@@ -181,6 +188,24 @@ class StillnessShieldActivity : Activity() {
   override fun onDestroy() {
     snoozeTimer?.cancel()
     super.onDestroy()
+  }
+
+  private fun loadThemeFromConfig(): JSONObject? {
+    val raw = StillnessUsageTracker.loadConfigJson(this) ?: return null
+    return try {
+      JSONObject(raw).optJSONObject("theme")
+    } catch (_: Throwable) {
+      null
+    }
+  }
+
+  private fun parseHex(value: String?, fallback: String): Int {
+    if (value.isNullOrBlank()) return Color.parseColor(fallback)
+    return try {
+      Color.parseColor(value)
+    } catch (_: Throwable) {
+      Color.parseColor(fallback)
+    }
   }
 
   private fun goHome() {

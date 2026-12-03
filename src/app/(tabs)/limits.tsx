@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { Clock, Lock, Minus, Plus, Search, Trash2, X } from 'lucide-react-native';
 
+import { AppIconAvatar } from '@/components/cozy/AppIconAvatar';
 import {
   CozyBadge,
   CozyButton,
@@ -45,6 +46,7 @@ export default function LimitsScreen() {
     apps,
     schedules,
     installedApps,
+    appIconsByPackage,
     hardModeLocked,
     setGlobalDifficulty,
     activateHardModeLock,
@@ -343,14 +345,22 @@ export default function LimitsScreen() {
             return (
               <CozyCard key={rule.id} style={{ gap: 10, paddingVertical: Spacing.md }}>
                 <View style={styles.rowBetween}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.itemName, { color: palette.text }]}>{rule.appName}</Text>
-                    <Text style={[styles.labelSmall, { color: palette.textMuted }]}>
-                      {cat ? cat.name : 'Uncategorized'} ·{' '}
-                      {rule.dailyLimitMinutes
-                        ? `Own cap: ${formatDurationCompact(rule.dailyLimitMinutes)}`
-                        : 'Uses category budget'}
-                    </Text>
+                  <View style={styles.appRowIdentity}>
+                    <AppIconAvatar
+                      appName={rule.appName}
+                      iconUri={appIconsByPackage[rule.packageName]}
+                      size={36}
+                      accentColor={cat?.color}
+                    />
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.itemName, { color: palette.text }]}>{rule.appName}</Text>
+                      <Text style={[styles.labelSmall, { color: palette.textMuted }]}>
+                        {cat ? cat.name : 'Uncategorized'} ·{' '}
+                        {rule.dailyLimitMinutes
+                          ? `Own cap: ${formatDurationCompact(rule.dailyLimitMinutes)}`
+                          : 'Uses category budget'}
+                      </Text>
+                    </View>
                   </View>
                   <Pressable
                     onPress={() => {
@@ -575,11 +585,18 @@ export default function LimitsScreen() {
                 }}
               >
                 <CozyCard style={styles.rowBetween}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.itemName, { color: palette.text }]}>{app.appName}</Text>
-                    <Text style={[styles.labelSmall, { color: palette.textMuted }]}>
-                      {app.packageName}
-                    </Text>
+                  <View style={styles.appRowIdentity}>
+                    <AppIconAvatar
+                      appName={app.appName}
+                      iconUri={app.iconUri}
+                      size={38}
+                    />
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.itemName, { color: palette.text }]}>{app.appName}</Text>
+                      <Text style={[styles.labelSmall, { color: palette.textMuted }]}>
+                        {app.packageName}
+                      </Text>
+                    </View>
                   </View>
                   <Plus size={18} color={palette.primary} />
                 </CozyCard>
@@ -709,6 +726,12 @@ const styles = StyleSheet.create({
   itemName: {
     fontSize: 15,
     fontWeight: '700',
+  },
+  appRowIdentity: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    flex: 1,
   },
   labelSmall: {
     fontSize: 13,

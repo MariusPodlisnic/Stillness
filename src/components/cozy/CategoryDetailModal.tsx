@@ -17,12 +17,16 @@ import {
   Plus,
   Shield,
   SlidersHorizontal,
+  Sun,
   TrendingDown,
   X,
 } from 'lucide-react-native';
 import Svg, { Circle, Line, Rect } from 'react-native-svg';
 
+import { AppIconAvatar } from '@/components/cozy/AppIconAvatar';
 import { useStillness } from '@/context/StillnessContext';
+import { getTodayDateKey } from '@/db/database';
+import { computeCategoryWeekMinutes, computePeakWindow } from '@/services/insights';
 import {
   CategoryUsageSummary,
   formatDurationCompact,
@@ -56,6 +60,8 @@ export function CategoryDetailModal({
     isPro,
     preferences,
     categorySummaries,
+    appIconsByPackage,
+    weeklyUsage,
     dailyStats,
     totalTrackedMinutesToday,
     hardModeLocked,
@@ -69,9 +75,19 @@ export function CategoryDetailModal({
     [categorySummaries, categoryId]
   );
 
-  // Build a calm 7-day rhythm bar series ending on today using local on-device stats
-  const weekBars: RhythmBar[] = useMemo(() => {
-    if (!summary) return [];
+  // Build real 7-day per-category rhythm series directly from Android's UsageStatsManager
+  const { weekBars, weeklyAverageMinutes, categoryPeak } = useMemo(() => {
+    if (!summary) {
+      return { weekBars: [] as RhythmBar[], weeklyAverageMinutes: 0, categoryPeak: null };
+    }
+    const todayKey = getTodayDateKey();
+    const catPackages = new Set(summary.apps.map((a) => a.rule.packageName));
+    const hasNativeWeekly = weeklyUsage.daily.length > 0 && catPackages.size > 0;
+
+    const nativeDayMap = hasNativeWeekly
+      ? computeCategoryWeekMinutes(weeklyUsage.daily, catPackages, todayKey, summary.usedMinutes)
+      : null;
+
     const statByDate = new Map(dailyStats.map((d) => [d.dateKey, d]));
     const categoryShare =
       totalTrackedMinutesToday > 0
@@ -80,6 +96,9 @@ export function CategoryDetailModal({
 
     const bars: RhythmBar[] = [];
     const now = new Date();
+    let totalWeekMins = 0;
+    let activeDayCount = 0;
+
     for (let offset = 6; offset >= 0; offset--) {
       const d = new Date(now);
       d.setDate(now.getDate() - offset);
@@ -87,12 +106,22 @@ export function CategoryDetailModal({
         d.getDate()
       ).padStart(2, '0')}`;
       const isToday = offset === 0;
-      const stored = statByDate.get(key);
-      const mins = isToday
-        ? summary.usedMinutes
-        : stored
-          ? Math.round(stored.trackedMinutes * categoryShare)
-          : 0;
+
+      let mins = 0;
+      if (nativeDayMap) {
+        mins = nativeDayMap.get(key) ?? 0;
+      } else if (isToday) {
+        mins = summary.usedMinutes;
+      } else {
+        const stored = statByDate.get(key);
+        mins = stored ? Math.round(stored.trackedMinutes * categoryShare) : 0;
+      }
+
+      if (mins > 0 || isToday) {
+        totalWeekMins += mins;
+        activeDayCount += 1;
+      }
+
       bars.push({
         key,
         label: DAY_LETTERS[d.getDay()],
@@ -100,8 +129,18 @@ export function CategoryDetailModal({
         isToday,
       });
     }
-    return bars;
-  }, [summary, dailyStats, totalTrackedMinutesToday, categorySummaries.length]);
+
+    const avg = activeDayCount > 0 ? Math.round(totalWeekMins / activeDayCount) : 0;
+    const peak = computePeakWindow(weeklyUsage.hourly, catPackages);
+    return { weekBars: bars, weeklyAverageMinutes: avg, categoryPeak: peak };
+  }, [
+    summary,
+    weeklyUsage.daily,
+    weeklyUsage.hourly,
+    dailyStats,
+    totalTrackedMinutesToday,
+    categorySummaries.length,
+  ]);
 
   if (!summary) return null;
 
@@ -303,12 +342,28 @@ export function CategoryDetailModal({
               <View>
                 <Text style={[styles.sectionTitle, { color: palette.text }]}>7-Day Rhythm</Text>
                 <Text style={[styles.sectionSub, { color: palette.textMuted }]}>
-                  Dashed line marks your {formatDurationCompact(limitMinutes)} budget
+                  Avg {formatDurationCompact(weeklyAverageMinutes)}/day · dashed line ={' '}
+                  {formatDurationCompact(limitMinutes)} limit
                 </Text>
               </View>
             </View>
 
             <View style={styles.chartWrap}>
+              <View style={[styles.chartValuesRow, { width: chartWidth }]}>
+                {weekBars.map((bar) => (
+                  <View key={`val-${bar.key}`} style={styles.chartLabelCol}>
+                    <Text
+                      style={[
+                        styles.chartValText,
+                        { color: bar.isToday ? category.color : palette.textMuted },
+                      ]}
+                    >
+                      {bar.minutes > 0 ? `${bar.minutes}m` : '–'}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+
               <Svg width={chartWidth} height={chartHeight}>
                 {/* Budget Threshold Line */}
                 <Line
@@ -372,6 +427,15 @@ export function CategoryDetailModal({
                 ))}
               </View>
             </View>
+
+            {categoryPeak ? (
+              <View style={[styles.peakPill, { backgroundColor: palette.accentSoft }]}>
+                <Sun size={15} color={palette.accent} />
+                <Text style={[styles.peakText, { color: palette.accent }]}>
+                  Peak window for {category.name}: {categoryPeak.label}
+                </Text>
+              </View>
+            ) : null}
           </View>
 
           {/* Edit Usage Budget & Pace */}
@@ -545,16 +609,24 @@ export function CategoryDetailModal({
                   return (
                     <View key={rule.id} style={{ gap: 8 }}>
                       <View style={styles.rowBetween}>
-                        <View style={{ flex: 1 }}>
-                          <Text style={[styles.appName, { color: palette.text }]}>
-                            {rule.appName}
-                          </Text>
-                          <Text style={[styles.appMeta, { color: palette.textMuted }]}>
-                            {formatDurationCompact(appMins)} today
-                            {rule.dailyLimitMinutes
-                              ? ` · Cap: ${formatDurationCompact(rule.dailyLimitMinutes)}`
-                              : ' · Shared pool'}
-                          </Text>
+                        <View style={styles.appIdentity}>
+                          <AppIconAvatar
+                            appName={rule.appName}
+                            iconUri={appIconsByPackage[rule.packageName]}
+                            size={34}
+                            accentColor={category.color}
+                          />
+                          <View style={{ flex: 1 }}>
+                            <Text style={[styles.appName, { color: palette.text }]}>
+                              {rule.appName}
+                            </Text>
+                            <Text style={[styles.appMeta, { color: palette.textMuted }]}>
+                              {formatDurationCompact(appMins)} today
+                              {rule.dailyLimitMinutes
+                                ? ` · Cap: ${formatDurationCompact(rule.dailyLimitMinutes)}`
+                                : ' · Shared pool'}
+                            </Text>
+                          </View>
                         </View>
 
                         <View style={styles.miniStepper}>
@@ -735,8 +807,15 @@ const styles = StyleSheet.create({
   },
   chartWrap: {
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
     paddingTop: 4,
+  },
+  chartValuesRow: {
+    flexDirection: 'row',
+  },
+  chartValText: {
+    fontSize: 10,
+    fontWeight: '600',
   },
   chartLabelsRow: {
     flexDirection: 'row',
@@ -747,6 +826,19 @@ const styles = StyleSheet.create({
   },
   chartDayText: {
     fontSize: 11,
+  },
+  peakPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: Radii.md,
+  },
+  peakText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
   },
   stepperBar: {
     flexDirection: 'row',
@@ -825,6 +917,12 @@ const styles = StyleSheet.create({
   emptyCopy: {
     fontSize: 13,
     lineHeight: 19,
+  },
+  appIdentity: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
   },
   appName: {
     fontSize: 14,

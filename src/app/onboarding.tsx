@@ -11,6 +11,7 @@ import {
   ShieldCheck,
 } from 'lucide-react-native';
 
+import { AppIconAvatar } from '@/components/cozy/AppIconAvatar';
 import { BreathingOrb } from '@/components/cozy/BreathingOrb';
 import { CozyBadge, CozyButton, CozyCard, CozyScreen } from '@/components/cozy/CozyPrimitives';
 import { useStillness } from '@/context/StillnessContext';
@@ -346,6 +347,7 @@ export default function OnboardingScreen() {
                       },
                     ]}
                   >
+                    <AppIconAvatar appName={app.appName} iconUri={app.iconUri} size={22} />
                     <Text
                       style={[
                         styles.appPillText,
