@@ -1,56 +1,33 @@
-# Welcome to your Expo app 👋
+# Stillness
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+A privacy-first, warm & cozy minimalist mobile app built with **React Native + Expo** to help you step away from endless scrolling, gaming loops, and phone overuse.
 
-## Get started
+## Core Principles
 
-1. Install dependencies
+* **Zero Data Collection:** No user accounts, no cloud usage logs, no tracking SDKs. All app limits, streaks, quotes, and schedules stay 100% on-device in local SQLite (`expo-sqlite`).
+* **Graduated Difficulty (Easy / Medium / Hard):**
+  * **Easy:** Gentle motivational notification + offline swap idea when a limit is hit.
+  * **Medium:** Cozy full-screen breathing shield with a 10-second calm pause before a 5-minute snooze unlocks.
+  * **Hard (Pro):** Strict full-screen shield returning you to your home screen + rule-edit commitment cooldown.
+* **Flexible Customization:** Categories with shared daily pools, per-app budgets, per-category difficulty overrides, time-of-day schedules (e.g., *Evening Wind-Down*), customizable quote tones, and personal offline swap ideas.
+* **Zero-Log AI Coach:** Suggests offline leisure activities based on your current mood, free minutes, and local interests—never sees your app list or usage logs. Includes a built-in offline fallback plus a stateless Gemini Cloudflare Worker in `worker/`.
 
-   ```bash
-   npm install
-   ```
+## Architecture
 
-2. Start the app
+* `src/app/` — Expo Router screens (`onboarding`, `Today`, `Limits`, `Coach`, `Settings`)
+* `src/theme/` — Warm & Cozy Minimalist theme system (`Warm Linen`, `Hearth Charcoal`, Pro `Sage Mist` & `Amber Dusk`)
+* `src/db/` — Local SQLite schema, migrations, and repositories
+* `src/services/` — Rule engine, native bridge, zero-log AI Coach client, Free/Pro entitlement helpers
+* `modules/stillness-monitor/` — Custom Expo Native Module:
+  * **Android (Kotlin):** `UsageStatsManager` (`queryEvents`), screen-aware Foreground Service, Boot receiver, Easy notifications, and Medium/Hard `StillnessShieldActivity`.
+  * **iOS (Swift Stub):** Ready for Apple Screen Time (`FamilyControls`, `DeviceActivity`, `ManagedSettings`).
+* `worker/` — Optional stateless Cloudflare Worker proxy for Gemini API.
 
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+## Local Development (Android)
 
 ```bash
-npm run reset-project
+npm install
+npx tsc --noEmit
+npx expo lint
+npx expo run:android
 ```
-
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
-
-### Other setup steps
-
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
-
-## Learn more
-
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.

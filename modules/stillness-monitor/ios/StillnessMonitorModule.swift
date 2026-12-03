@@ -1,0 +1,65 @@
+import ExpoModulesCore
+
+/**
+ * iOS interface stub matching Android's StillnessMonitorModule.
+ *
+ * When enabling iOS Screen Time support:
+ * 1. Request the `com.apple.developer.family-controls` entitlement in Apple Developer Portal.
+ * 2. Import FamilyControls, DeviceActivity, and ManagedSettings here.
+ * 3. Add DeviceActivityMonitor + ShieldConfiguration + ShieldAction App Extensions.
+ */
+public class StillnessMonitorModule: Module {
+  public func definition() -> ModuleDefinition {
+    Name("StillnessMonitor")
+
+    AsyncFunction("getPermissionStatus") { () -> [String: Bool] in
+      return [
+        "usageAccess": false,
+        "overlayPermission": false,
+        "notifications": false,
+        "platformSupported": false
+      ]
+    }
+
+    AsyncFunction("openUsageAccessSettings") { () in
+      // Future: AuthorizationCenter.shared.requestAuthorization(for: .individual)
+    }
+
+    AsyncFunction("openOverlaySettings") { () in
+      // Handled via ShieldConfiguration extension on iOS
+    }
+
+    AsyncFunction("requestNotificationPermission") { () -> Bool in
+      return false
+    }
+
+    AsyncFunction("getInstalledApps") { () -> [[String: Any]] in
+      // On iOS, apps are chosen via FamilyActivityPicker (opaque ApplicationTokens)
+      return []
+    }
+
+    AsyncFunction("getTodayUsageStats") { () -> [[String: Any]] in
+      return []
+    }
+
+    AsyncFunction("syncMonitorConfig") { (_ configJson: String) -> Bool in
+      return true
+    }
+
+    AsyncFunction("startMonitoringService") { () -> Bool in
+      return false
+    }
+
+    AsyncFunction("stopMonitoringService") { () -> Bool in
+      return true
+    }
+
+    AsyncFunction("isMonitoringRunning") { () -> Bool in
+      return false
+    }
+
+    AsyncFunction("previewIntervention") { (_ difficulty: String, _ appName: String, _ quote: String, _ swapIdea: String) in
+      // In-app React Native preview handles iOS simulation
+    }
+  }
+}

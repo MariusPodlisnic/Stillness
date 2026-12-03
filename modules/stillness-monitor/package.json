@@ -1,0 +1,6 @@
+{
+  "name": "stillness-monitor",
+  "version": "1.0.0",
+  "description": "Privacy-first on-device app usage monitor and cozy shield for Stillness",
+  "private": true
+}

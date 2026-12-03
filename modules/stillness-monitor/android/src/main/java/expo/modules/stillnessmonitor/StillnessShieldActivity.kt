@@ -1,0 +1,229 @@
+package expo.modules.stillnessmonitor
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.os.CountDownTimer
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+
+class StillnessShieldActivity : Activity() {
+
+  companion object {
+    const val EXTRA_DIFFICULTY = "extra_difficulty"
+    const val EXTRA_APP_NAME = "extra_app_name"
+    const val EXTRA_PACKAGE_NAME = "extra_package_name"
+    const val EXTRA_QUOTE = "extra_quote"
+    const val EXTRA_SWAP = "extra_swap"
+    const val EXTRA_IS_PREVIEW = "extra_is_preview"
+  }
+
+  private var snoozeTimer: CountDownTimer? = null
+  private var difficulty: String = "medium"
+  private var targetPackage: String = ""
+  private var isPreview: Boolean = false
+
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+
+    difficulty = intent.getStringExtra(EXTRA_DIFFICULTY) ?: "medium"
+    val appName = intent.getStringExtra(EXTRA_APP_NAME) ?: "App"
+    targetPackage = intent.getStringExtra(EXTRA_PACKAGE_NAME) ?: ""
+    val quote = intent.getStringExtra(EXTRA_QUOTE)
+      ?: "Your attention is your warmest gift. Save a little for real life."
+    val swapIdea = intent.getStringExtra(EXTRA_SWAP)
+      ?: "Step away for a glass of water and 5 slow breaths."
+    isPreview = intent.getBooleanExtra(EXTRA_IS_PREVIEW, false)
+
+    val linenBg = Color.parseColor("#F6F1E9")
+    val cardBg = Color.parseColor("#FCF9F4")
+    val cardBorder = Color.parseColor("#E5DCCD")
+    val inkText = Color.parseColor("#2F2A25")
+    val mutedText = Color.parseColor("#6E655D")
+    val sagePrimary = Color.parseColor("#567461")
+    val sageSoft = Color.parseColor("#E3ECE6")
+    val subtleBg = Color.parseColor("#EFE8DC")
+
+    val root = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      gravity = Gravity.CENTER
+      setBackgroundColor(linenBg)
+      setPadding(dp(28), dp(48), dp(28), dp(40))
+    }
+
+    val badge = TextView(this).apply {
+      text = if (difficulty == "hard") "STILLNESS · HARD MODE" else "STILLNESS · MINDFUL PAUSE"
+      setTextColor(sagePrimary)
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+      typeface = Typeface.DEFAULT_BOLD
+      setPadding(dp(14), dp(6), dp(14), dp(6))
+      background = roundedRect(sageSoft, dp(99), 0, Color.TRANSPARENT)
+    }
+    root.addView(badge, wrapCentered(bottomMargin = dp(28)))
+
+    val title = TextView(this).apply {
+      text = "$appName limit reached"
+      setTextColor(inkText)
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+      typeface = Typeface.DEFAULT_BOLD
+      gravity = Gravity.CENTER
+    }
+    root.addView(title, wrapCentered(bottomMargin = dp(18)))
+
+    val quoteView = TextView(this).apply {
+      text = "“$quote”"
+      setTextColor(inkText)
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+      gravity = Gravity.CENTER
+      setLineSpacing(dp(6).toFloat(), 1.0f)
+    }
+    root.addView(quoteView, matchWrap(bottomMargin = dp(28)))
+
+    val swapCard = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      background = roundedRect(cardBg, dp(20), dp(1), cardBorder)
+      setPadding(dp(20), dp(18), dp(20), dp(18))
+    }
+    val swapHeader = TextView(this).apply {
+      text = "INSTEAD OF SCROLLING"
+      setTextColor(sagePrimary)
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+      typeface = Typeface.DEFAULT_BOLD
+    }
+    val swapBody = TextView(this).apply {
+      text = swapIdea
+      setTextColor(inkText)
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+      setPadding(0, dp(6), 0, 0)
+    }
+    swapCard.addView(swapHeader)
+    swapCard.addView(swapBody)
+    root.addView(swapCard, matchWrap(bottomMargin = dp(32)))
+
+    val closeButton = Button(this).apply {
+      text = if (isPreview) "Return to Stillness" else "Return to Calm (Home)"
+      isAllCaps = false
+      setTextColor(Color.parseColor("#FCF9F4"))
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+      typeface = Typeface.DEFAULT_BOLD
+      background = roundedRect(sagePrimary, dp(16), 0, Color.TRANSPARENT)
+      setPadding(dp(20), dp(16), dp(20), dp(16))
+      setOnClickListener {
+        if (isPreview) {
+          finish()
+        } else {
+          goHome()
+        }
+      }
+    }
+    root.addView(closeButton, matchWrap(bottomMargin = dp(12)))
+
+    if (difficulty == "medium") {
+      val snoozeBtn = Button(this).apply {
+        text = "Breathe for 10s to unlock 5m snooze..."
+        isAllCaps = false
+        isEnabled = false
+        alpha = 0.55f
+        setTextColor(inkText)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        background = roundedRect(subtleBg, dp(16), 0, Color.TRANSPARENT)
+        setPadding(dp(20), dp(14), dp(20), dp(14))
+        setOnClickListener {
+          if (targetPackage.isNotEmpty()) {
+            StillnessUsageTracker.grantSnooze(targetPackage, 5)
+          }
+          finish()
+        }
+      }
+      root.addView(snoozeBtn, matchWrap(bottomMargin = 0))
+
+      snoozeTimer = object : CountDownTimer(10_000L, 1_000L) {
+        override fun onTick(millisUntilFinished: Long) {
+          val sec = (millisUntilFinished / 1000L) + 1
+          snoozeBtn.text = "Take a slow breath... (${sec}s)"
+        }
+
+        override fun onFinish() {
+          snoozeBtn.isEnabled = true
+          snoozeBtn.alpha = 1.0f
+          snoozeBtn.text = "Allow 5 More Minutes"
+        }
+      }.start()
+    } else {
+      val hardNote = TextView(this).apply {
+        text = "Hard Mode is protecting your focus right now."
+        setTextColor(mutedText)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        gravity = Gravity.CENTER
+      }
+      root.addView(hardNote, matchWrap(bottomMargin = 0))
+    }
+
+    setContentView(root)
+  }
+
+  @Deprecated("Deprecated in Java")
+  override fun onBackPressed() {
+    if (isPreview) {
+      super.onBackPressed()
+    } else {
+      goHome()
+    }
+  }
+
+  override fun onDestroy() {
+    snoozeTimer?.cancel()
+    super.onDestroy()
+  }
+
+  private fun goHome() {
+    val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+      addCategory(Intent.CATEGORY_HOME)
+      flags = Intent.FLAG_ACTIVITY_NEW_TASK
+    }
+    startActivity(homeIntent)
+    finish()
+  }
+
+  private fun dp(value: Int): Int {
+    return TypedValue.applyDimension(
+      TypedValue.COMPLEX_UNIT_DIP,
+      value.toFloat(),
+      resources.displayMetrics
+    ).toInt()
+  }
+
+  private fun roundedRect(fill: Int, radiusPx: Int, strokePx: Int, strokeColor: Int): GradientDrawable {
+    return GradientDrawable().apply {
+      setColor(fill)
+      cornerRadius = radiusPx.toFloat()
+      if (strokePx > 0) setStroke(strokePx, strokeColor)
+    }
+  }
+
+  private fun wrapCentered(bottomMargin: Int): LinearLayout.LayoutParams {
+    return LinearLayout.LayoutParams(
+      LinearLayout.LayoutParams.WRAP_CONTENT,
+      LinearLayout.LayoutParams.WRAP_CONTENT
+    ).apply {
+      gravity = Gravity.CENTER_HORIZONTAL
+      this.bottomMargin = bottomMargin
+    }
+  }
+
+  private fun matchWrap(bottomMargin: Int): LinearLayout.LayoutParams {
+    return LinearLayout.LayoutParams(
+      LinearLayout.LayoutParams.MATCH_PARENT,
+      LinearLayout.LayoutParams.WRAP_CONTENT
+    ).apply {
+      this.bottomMargin = bottomMargin
+    }
+  }
+}

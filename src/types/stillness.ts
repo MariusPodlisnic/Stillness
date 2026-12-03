@@ -1,0 +1,124 @@
+export type DifficultyLevel = 'easy' | 'medium' | 'hard';
+
+export type QuoteTone = 'warm' | 'stoic' | 'playful' | 'custom';
+
+export type CozyThemeId = 'linen' | 'hearth' | 'sage' | 'dusk' | 'system';
+
+export type MoodOption = 'tired' | 'restless' | 'stressed' | 'bored' | 'curious';
+
+export interface CategoryRule {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  dailyLimitMinutes: number;
+  /** Optional per-category override; null inherits the global difficulty preset */
+  difficultyOverride: DifficultyLevel | null;
+  enabled: boolean;
+  sortOrder: number;
+}
+
+export interface AppRule {
+  id: string;
+  packageName: string;
+  appName: string;
+  categoryId: string | null;
+  /** Optional individual daily budget; null means governed solely by its category */
+  dailyLimitMinutes: number | null;
+  enabled: boolean;
+}
+
+export interface TimeSchedule {
+  id: string;
+  name: string;
+  /** Minutes since midnight, e.g. 22:00 = 1320 */
+  startMinute: number;
+  /** Minutes since midnight, e.g. 08:00 = 480 (supports overnight wrap) */
+  endMinute: number;
+  /** Comma-separated JS day indices 0..6 (0 = Sunday) */
+  daysOfWeek: number[];
+  /** Empty array means applies to all tracked categories */
+  categoryIds: string[];
+  difficulty: DifficultyLevel;
+  enabled: boolean;
+}
+
+export interface QuoteItem {
+  id: string;
+  text: string;
+  author: string;
+  tone: QuoteTone;
+  isCustom: boolean;
+}
+
+export interface SwapActivity {
+  id: string;
+  title: string;
+  durationMinutes: number;
+  moods: MoodOption[];
+  isCustom: boolean;
+}
+
+export interface UserPreferences {
+  onboardingCompleted: boolean;
+  globalDifficulty: DifficultyLevel;
+  themeId: CozyThemeId;
+  quoteTone: QuoteTone;
+  /** Hard-mode edit cooldown end timestamp (epoch ms) */
+  hardModeLockUntilMs: number | null;
+  hardModeCooldownMinutes: number;
+  monitorEnabled: boolean;
+  /** Free/Pro dev preview switch (never uploaded anywhere) */
+  devProOverride: boolean;
+  /** Optional user-entered interests for zero-log AI Coach */
+  coachInterests: string[];
+  coachWorkerUrl: string;
+  dailyBaselineMinutes: number;
+}
+
+export interface InstalledAppInfo {
+  packageName: string;
+  appName: string;
+  categoryHint?: 'social' | 'games' | 'video' | 'news' | 'other';
+}
+
+export interface AppUsageSnapshot {
+  packageName: string;
+  usedMinutesToday: number;
+  lastUsedTimestamp: number;
+}
+
+export interface PermissionStatus {
+  usageAccess: boolean;
+  overlayPermission: boolean;
+  notifications: boolean;
+  platformSupported: boolean;
+}
+
+export interface CoachMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  createdAt: number;
+  source: 'ai' | 'offline';
+}
+
+export interface DailyStat {
+  dateKey: string; // YYYY-MM-DD
+  trackedMinutes: number;
+  reclaimedMinutes: number;
+  stayedWithinLimits: boolean;
+  interventionsHeeded: number;
+}
+
+export interface FreeTierLimits {
+  maxCategories: number;
+  maxApps: number;
+  maxSchedules: number;
+}
+
+export const FREE_TIER_LIMITS: FreeTierLimits = {
+  maxCategories: 3,
+  maxApps: 5,
+  maxSchedules: 1,
+};
