@@ -19,6 +19,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   coachInterests: ['reading', 'walking', 'cooking', 'music'],
   coachWorkerUrl: '',
   dailyBaselineMinutes: 150,
+  customBaselineMinutes: null,
   focusSessionUntilMs: null,
   focusSessionDurationMinutes: 25,
   focusSessionLabel: 'Deep Focus',

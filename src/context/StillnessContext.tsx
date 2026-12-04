@@ -30,6 +30,7 @@ import {
 import { DEFAULT_PREFERENCES } from '@/db/seed';
 import { resolveEntitlements } from '@/services/entitlements';
 import {
+  computeAutoBaselineMinutes,
   computeMilestoneProgress,
   computePeakWindow,
   MilestoneProgress,
@@ -84,6 +85,9 @@ interface StillnessContextValue {
 
   totalTrackedMinutesToday: number;
   reclaimedMinutesToday: number;
+  effectiveBaselineMinutes: number;
+  autoBaselineMinutes: number;
+  urgesResistedToday: number;
   currentStreakDays: number;
   peakScrollWindow: PeakWindowInsight | null;
   milestoneProgress: MilestoneProgress;
@@ -132,6 +136,7 @@ export function StillnessProvider({ children }: { children: React.ReactNode }) {
   const [installedApps, setInstalledApps] = useState<InstalledAppInfo[]>([]);
   const [usageSnapshots, setUsageSnapshots] = useState<AppUsageSnapshot[]>([]);
   const [weeklyUsage, setWeeklyUsage] = useState<WeeklyUsagePayload>({ daily: [], hourly: [] });
+  const [urgesResistedToday, setUrgesResistedToday] = useState(0);
   const [monitorRunning, setMonitorRunning] = useState(false);
   const [permissions, setPermissions] = useState<PermissionStatus>({
     usageAccess: false,
@@ -172,18 +177,20 @@ export function StillnessProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshSystemState = useCallback(async () => {
-    const [perms, installed, usage, weekly, running] = await Promise.all([
+    const [perms, installed, usage, weekly, running, urges] = await Promise.all([
       ScreenTimeBridge.getPermissionStatus(),
       ScreenTimeBridge.getInstalledApps(),
       ScreenTimeBridge.getTodayUsageStats(),
       ScreenTimeBridge.getWeeklyUsageStats(),
       ScreenTimeBridge.isMonitoringRunning(),
+      ScreenTimeBridge.getTodayUrgesResisted(),
     ]);
     setPermissions(perms);
     setInstalledApps(installed);
     setUsageSnapshots(usage);
     setWeeklyUsage(weekly);
     setMonitorRunning(running);
+    setUrgesResistedToday(urges);
   }, []);
 
   useEffect(() => {
@@ -201,12 +208,13 @@ export function StillnessProvider({ children }: { children: React.ReactNode }) {
       setCoachMessages(data.coachMessages);
       setReady(true);
 
-      const [perms, installed, usage, weekly, running] = await Promise.all([
+      const [perms, installed, usage, weekly, running, urges] = await Promise.all([
         ScreenTimeBridge.getPermissionStatus(),
         ScreenTimeBridge.getInstalledApps(),
         ScreenTimeBridge.getTodayUsageStats(),
         ScreenTimeBridge.getWeeklyUsageStats(),
         ScreenTimeBridge.isMonitoringRunning(),
+        ScreenTimeBridge.getTodayUrgesResisted(),
       ]);
       if (!active) return;
       setPermissions(perms);
@@ -214,6 +222,7 @@ export function StillnessProvider({ children }: { children: React.ReactNode }) {
       setUsageSnapshots(usage);
       setWeeklyUsage(weekly);
       setMonitorRunning(running);
+      setUrgesResistedToday(urges);
     }
     void bootstrap();
     return () => {
@@ -261,14 +270,27 @@ export function StillnessProvider({ children }: { children: React.ReactNode }) {
     }, 0);
   }, [apps, usageSnapshots]);
 
+  const autoBaselineMinutes = useMemo(() => {
+    const trackedPackages = new Set(apps.filter((a) => a.enabled).map((a) => a.packageName));
+    return computeAutoBaselineMinutes(
+      weeklyUsage.daily,
+      trackedPackages,
+      getTodayDateKey(),
+      preferences.dailyBaselineMinutes
+    );
+  }, [apps, weeklyUsage.daily, preferences.dailyBaselineMinutes]);
+
+  const effectiveBaselineMinutes = preferences.customBaselineMinutes ?? autoBaselineMinutes;
+
   const reclaimedMinutesToday = useMemo(() => {
-    return Math.max(0, preferences.dailyBaselineMinutes - totalTrackedMinutesToday);
-  }, [preferences.dailyBaselineMinutes, totalTrackedMinutesToday]);
+    return Math.max(0, effectiveBaselineMinutes - totalTrackedMinutesToday);
+  }, [effectiveBaselineMinutes, totalTrackedMinutesToday]);
 
   const todayInterventionsHeeded = useMemo(() => {
     const todayKey = getTodayDateKey();
-    return dailyStats.find((d) => d.dateKey === todayKey)?.interventionsHeeded ?? 0;
-  }, [dailyStats]);
+    const stored = dailyStats.find((d) => d.dateKey === todayKey)?.interventionsHeeded ?? 0;
+    return Math.max(stored, urgesResistedToday);
+  }, [dailyStats, urgesResistedToday]);
 
   // Persist today's summary strictly on-device & refresh Android Home Widget
   useEffect(() => {
@@ -519,6 +541,9 @@ export function StillnessProvider({ children }: { children: React.ReactNode }) {
     permissions,
     totalTrackedMinutesToday,
     reclaimedMinutesToday,
+    effectiveBaselineMinutes,
+    autoBaselineMinutes,
+    urgesResistedToday: todayInterventionsHeeded,
     currentStreakDays,
     peakScrollWindow,
     milestoneProgress,

@@ -12,6 +12,7 @@ import {
   BatteryCharging,
   CheckCircle2,
   Lock,
+  Minus,
   Palette,
   Plus,
   ShieldCheck,
@@ -31,6 +32,7 @@ import {
 import { useStillness } from '@/context/StillnessContext';
 import { AICoachService, CoachHealthResult } from '@/services/aiCoach';
 import { BillingAdapter } from '@/services/entitlements';
+import { formatDurationCompact } from '@/services/ruleEngine';
 import { ScreenTimeBridge } from '@/services/screenTimeBridge';
 import { useCozyTheme } from '@/theme/ThemeProvider';
 import { PALETTES, Radii } from '@/theme/tokens';
@@ -59,6 +61,8 @@ export default function SettingsScreen() {
     permissions,
     quotes,
     swaps,
+    effectiveBaselineMinutes,
+    autoBaselineMinutes,
     updatePreferences,
     saveQuote,
     removeQuote,
@@ -205,6 +209,62 @@ export default function SettingsScreen() {
             thumbColor={palette.surfaceElevated}
             onValueChange={(v) => void updatePreferences({ devProOverride: v })}
           />
+        </View>
+      </CozyCard>
+
+      {/* Daily Reclaimed Baseline Calibration */}
+      <SectionHeader
+        title="Time Reclaimed Baseline"
+        subtitle="Used to measure how much scrolling time you save each day"
+      />
+      <CozyCard style={{ gap: 12 }}>
+        <View style={styles.rowBetween}>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.labelMedium, { color: palette.text }]}>
+              {preferences.customBaselineMinutes === null
+                ? `Auto-calibrated (${formatDurationCompact(autoBaselineMinutes)}/day)`
+                : `Custom baseline (${formatDurationCompact(effectiveBaselineMinutes)}/day)`}
+            </Text>
+            <Text style={[styles.labelSmall, { color: palette.textMuted }]}>
+              {preferences.customBaselineMinutes === null
+                ? 'Calculated automatically from your past 6-day tracked average'
+                : 'Manual daily average before using Stillness'}
+            </Text>
+          </View>
+          <CozyButton
+            label={preferences.customBaselineMinutes === null ? 'Auto' : 'Use Auto'}
+            variant={preferences.customBaselineMinutes === null ? 'primary' : 'secondary'}
+            compact
+            onPress={() => void updatePreferences({ customBaselineMinutes: null })}
+          />
+        </View>
+        <View style={styles.rowBetween}>
+          <Text style={[styles.labelSmall, { color: palette.textSecondary }]}>Adjust manually</Text>
+          <View style={styles.stepper}>
+            <Pressable
+              onPress={() =>
+                void updatePreferences({
+                  customBaselineMinutes: Math.max(30, effectiveBaselineMinutes - 15),
+                })
+              }
+              style={[styles.stepBtn, { backgroundColor: palette.surfaceSubtle }]}
+            >
+              <Minus size={14} color={palette.text} />
+            </Pressable>
+            <Text style={[styles.stepValue, { color: palette.text }]}>
+              {formatDurationCompact(effectiveBaselineMinutes)}
+            </Text>
+            <Pressable
+              onPress={() =>
+                void updatePreferences({
+                  customBaselineMinutes: Math.min(480, effectiveBaselineMinutes + 15),
+                })
+              }
+              style={[styles.stepBtn, { backgroundColor: palette.surfaceSubtle }]}
+            >
+              <Plus size={14} color={palette.text} />
+            </Pressable>
+          </View>
         </View>
       </CozyCard>
 
@@ -618,5 +678,23 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     lineHeight: 17,
+  },
+  stepper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  stepBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepValue: {
+    fontSize: 14,
+    fontWeight: '700',
+    minWidth: 56,
+    textAlign: 'center',
   },
 });

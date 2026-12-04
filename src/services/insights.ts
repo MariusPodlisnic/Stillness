@@ -139,6 +139,29 @@ export function computeCategoryWeekMinutes(
   return map;
 }
 
+export function computeAutoBaselineMinutes(
+  daily: DailyPackageUsage[],
+  trackedPackages: Set<string>,
+  todayDateKey: string,
+  fallbackMinutes: number
+): number {
+  if (trackedPackages.size === 0 || daily.length === 0) return fallbackMinutes;
+
+  const perDay = new Map<string, number>();
+  for (const entry of daily) {
+    if (entry.dateKey === todayDateKey) continue;
+    if (!trackedPackages.has(entry.packageName)) continue;
+    perDay.set(entry.dateKey, (perDay.get(entry.dateKey) ?? 0) + entry.usedMinutes);
+  }
+
+  const pastDays = Array.from(perDay.values()).filter((m) => m > 0);
+  if (pastDays.length === 0) return fallbackMinutes;
+
+  const avg = Math.round(pastDays.reduce((sum, m) => sum + m, 0) / pastDays.length);
+  // Clamp to sensible bounds (30m..480m)
+  return Math.max(30, Math.min(480, avg));
+}
+
 export function computeMilestoneProgress(
   dailyStats: DailyStat[],
   reclaimedToday: number,

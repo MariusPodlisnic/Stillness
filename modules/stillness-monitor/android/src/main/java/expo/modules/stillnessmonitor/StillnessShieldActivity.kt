@@ -150,6 +150,7 @@ class StillnessShieldActivity : Activity() {
         if (isPreview) {
           finish()
         } else {
+          StillnessUsageTracker.recordUrgeResisted(this@StillnessShieldActivity)
           goHome()
         }
       }
@@ -240,6 +241,7 @@ class StillnessShieldActivity : Activity() {
     if (isPreview) {
       super.onBackPressed()
     } else {
+      StillnessUsageTracker.recordUrgeResisted(this)
       goHome()
     }
   }

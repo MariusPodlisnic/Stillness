@@ -11,6 +11,7 @@ object StillnessUsageTracker {
   private const val PREFS_NAME = "stillness_monitor_prefs"
   private const val KEY_CONFIG_JSON = "monitor_config_json"
   private const val KEY_SERVICE_ENABLED = "service_enabled"
+  private const val KEY_URGES_PREFIX = "urges_resisted_"
 
   // In-memory snooze expirations (packageName -> epochMs)
   private val snoozeUntilMap = ConcurrentHashMap<String, Long>()
@@ -42,6 +43,18 @@ object StillnessUsageTracker {
 
   fun isServiceEnabled(context: Context): Boolean {
     return prefs(context).getBoolean(KEY_SERVICE_ENABLED, false)
+  }
+
+  fun recordUrgeResisted(context: Context): Int {
+    val key = KEY_URGES_PREFIX + formatDateKey(System.currentTimeMillis())
+    val next = prefs(context).getInt(key, 0) + 1
+    prefs(context).edit().putInt(key, next).apply()
+    return next
+  }
+
+  fun getTodayUrgesResisted(context: Context): Int {
+    val key = KEY_URGES_PREFIX + formatDateKey(System.currentTimeMillis())
+    return prefs(context).getInt(key, 0)
   }
 
   fun grantSnooze(packageName: String, durationMinutes: Int = 5) {

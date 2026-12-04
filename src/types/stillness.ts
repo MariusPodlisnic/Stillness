@@ -80,6 +80,8 @@ export interface UserPreferences {
   coachInterests: string[];
   coachWorkerUrl: string;
   dailyBaselineMinutes: number;
+  /** User-chosen baseline override; null auto-calibrates from past 6-day tracked average */
+  customBaselineMinutes: number | null;
   /** Active 1-Tap Focus Session end timestamp (epoch ms), null when idle */
   focusSessionUntilMs: number | null;
   focusSessionDurationMinutes: number;

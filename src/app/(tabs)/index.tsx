@@ -56,6 +56,8 @@ export default function TodayScreen() {
     swaps,
     totalTrackedMinutesToday,
     reclaimedMinutesToday,
+    effectiveBaselineMinutes,
+    urgesResistedToday,
     currentStreakDays,
     peakScrollWindow,
     milestoneProgress,
@@ -168,16 +170,30 @@ export default function TodayScreen() {
               <Text style={[styles.metricValue, { color: palette.text }]}>
                 {formatDurationCompact(totalTrackedMinutesToday)}
               </Text>
+              <Text style={[styles.metricSub, { color: palette.textMuted }]}>
+                vs {formatDurationCompact(effectiveBaselineMinutes)} baseline
+              </Text>
             </View>
             <View style={[styles.metricDivider, { backgroundColor: palette.border }]} />
-            <View style={styles.metricBlock}>
-              <View style={styles.streakRow}>
-                <Flame size={15} color={palette.accent} />
-                <Text style={[styles.metricLabel, { color: palette.textMuted }]}>Calm Streak</Text>
+            <View style={styles.dualMetricRow}>
+              <View style={[styles.metricBlock, { flex: 1 }]}>
+                <View style={styles.streakRow}>
+                  <Flame size={14} color={palette.accent} />
+                  <Text style={[styles.metricLabel, { color: palette.textMuted }]}>Streak</Text>
+                </View>
+                <Text style={[styles.metricValueSm, { color: palette.text }]}>
+                  {currentStreakDays}d
+                </Text>
               </View>
-              <Text style={[styles.metricValue, { color: palette.text }]}>
-                {currentStreakDays} {currentStreakDays === 1 ? 'day' : 'days'}
-              </Text>
+              <View style={[styles.metricBlock, { flex: 1 }]}>
+                <View style={styles.streakRow}>
+                  <ShieldCheck size={14} color={palette.primary} />
+                  <Text style={[styles.metricLabel, { color: palette.textMuted }]}>Resisted</Text>
+                </View>
+                <Text style={[styles.metricValueSm, { color: palette.text }]}>
+                  {urgesResistedToday}
+                </Text>
+              </View>
             </View>
           </View>
         </View>
@@ -494,6 +510,18 @@ const styles = StyleSheet.create({
     fontSize: 22,
     fontWeight: '700',
     letterSpacing: -0.4,
+  },
+  metricValueSm: {
+    fontSize: 20,
+    fontWeight: '700',
+    letterSpacing: -0.3,
+  },
+  metricSub: {
+    fontSize: 11,
+  },
+  dualMetricRow: {
+    flexDirection: 'row',
+    gap: 8,
   },
   metricDivider: {
     height: 1,

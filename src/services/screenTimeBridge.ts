@@ -79,6 +79,7 @@ interface NativeStillnessMonitorModule {
   startMonitoringService(): Promise<boolean>;
   stopMonitoringService(): Promise<boolean>;
   isMonitoringRunning(): Promise<boolean>;
+  getTodayUrgesResisted?: () => Promise<number>;
   previewIntervention(difficulty: string, appName: string, quote: string, swapIdea: string): Promise<void>;
 }
 
@@ -239,6 +240,16 @@ export const ScreenTimeBridge = {
     const mod = getNativeModule();
     if (!mod) return false;
     return mod.isMonitoringRunning();
+  },
+
+  async getTodayUrgesResisted(): Promise<number> {
+    const mod = getNativeModule();
+    if (!mod || typeof mod.getTodayUrgesResisted !== 'function') return 0;
+    try {
+      return await mod.getTodayUrgesResisted();
+    } catch {
+      return 0;
+    }
   },
 
   async previewIntervention(

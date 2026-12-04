@@ -79,6 +79,10 @@ public class StillnessMonitorModule: Module {
       return false
     }
 
+    AsyncFunction("getTodayUrgesResisted") { () -> Int in
+      return 0
+    }
+
     AsyncFunction("previewIntervention") { (_ difficulty: String, _ appName: String, _ quote: String, _ swapIdea: String) in
       // In-app React Native preview handles iOS simulation
     }

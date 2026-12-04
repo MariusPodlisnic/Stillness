@@ -246,6 +246,10 @@ class StillnessMonitorModule : Module() {
       StillnessMonitorService.isRunning
     }
 
+    AsyncFunction("getTodayUrgesResisted") {
+      StillnessUsageTracker.getTodayUrgesResisted(context)
+    }
+
     AsyncFunction("previewIntervention") { difficulty: String, appName: String, quote: String, swapIdea: String ->
       if (difficulty == "easy") {
         StillnessMonitorService.postGentleReminderNotification(
