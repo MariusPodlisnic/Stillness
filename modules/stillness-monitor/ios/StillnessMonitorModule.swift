@@ -12,11 +12,13 @@ public class StillnessMonitorModule: Module {
   public func definition() -> ModuleDefinition {
     Name("StillnessMonitor")
 
-    AsyncFunction("getPermissionStatus") { () -> [String: Bool] in
+    AsyncFunction("getPermissionStatus") { () -> [String: Any] in
       return [
         "usageAccess": false,
         "overlayPermission": false,
         "notifications": false,
+        "batteryUnrestricted": true,
+        "deviceManufacturer": "Apple",
         "platformSupported": false
       ]
     }
@@ -27,6 +29,18 @@ public class StillnessMonitorModule: Module {
 
     AsyncFunction("openOverlaySettings") { () in
       // Handled via ShieldConfiguration extension on iOS
+    }
+
+    AsyncFunction("openBatteryOptimizationSettings") { () in
+      // Not required on iOS
+    }
+
+    AsyncFunction("openAppDetailsSettings") { () in
+      // Future: open UIApplication.openSettingsURLString
+    }
+
+    AsyncFunction("updateWidgetSnapshot") { (_ reclaimedMinutes: Int, _ trackedMinutes: Int, _ activeMode: String, _ guardActive: Bool) -> Bool in
+      return false
     }
 
     AsyncFunction("requestNotificationPermission") { () -> Bool in

@@ -270,7 +270,7 @@ export function StillnessProvider({ children }: { children: React.ReactNode }) {
     return dailyStats.find((d) => d.dateKey === todayKey)?.interventionsHeeded ?? 0;
   }, [dailyStats]);
 
-  // Persist today's summary strictly on-device
+  // Persist today's summary strictly on-device & refresh Android Home Widget
   useEffect(() => {
     if (!ready) return;
     const todayKey = getTodayDateKey();
@@ -283,12 +283,20 @@ export function StillnessProvider({ children }: { children: React.ReactNode }) {
       interventionsHeeded: todayInterventionsHeeded,
     };
     void dbUpsertDailyStat(todayStat);
+    void ScreenTimeBridge.updateWidgetSnapshot(
+      reclaimedMinutesToday,
+      totalTrackedMinutesToday,
+      preferences.globalDifficulty,
+      preferences.monitorEnabled
+    );
   }, [
     ready,
     totalTrackedMinutesToday,
     reclaimedMinutesToday,
     categorySummaries,
     todayInterventionsHeeded,
+    preferences.globalDifficulty,
+    preferences.monitorEnabled,
   ]);
 
   const currentStreakDays = useMemo(() => {

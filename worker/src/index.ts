@@ -83,14 +83,23 @@ export default {
     if (request.method === 'OPTIONS') {
       return jsonResponse({}, 204);
     }
+
+    const url = new URL(request.url);
+
+    if (request.method === 'GET' && url.pathname.endsWith('/health')) {
+      return jsonResponse({
+        ok: true,
+        configured: Boolean(env.GEMINI_API_KEY),
+        mode: 'zero-log',
+      });
+    }
+
     if (request.method !== 'POST') {
       return jsonResponse({ error: 'Method not allowed' }, 405);
     }
     if (!env.GEMINI_API_KEY) {
       return jsonResponse({ error: 'GEMINI_API_KEY secret not configured' }, 503);
     }
-
-    const url = new URL(request.url);
 
     try {
       if (url.pathname.endsWith('/suggest')) {

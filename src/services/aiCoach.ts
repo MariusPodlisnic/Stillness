@@ -100,12 +100,60 @@ function buildOfflineChatReply(userMessage: string, interests: string[]): string
   );
 }
 
+export interface CoachHealthResult {
+  ok: boolean;
+  configured: boolean;
+  message: string;
+}
+
 /**
  * Zero-log AI Coach: NEVER receives app names or usage logs.
  * Sends only the user's explicit mood, free minutes, interests, or chat prompt
  * to the stateless Cloudflare Worker proxy; falls back gracefully offline.
  */
 export const AICoachService = {
+  async testConnection(workerUrl: string): Promise<CoachHealthResult> {
+    const trimmed = workerUrl.trim();
+    if (!trimmed) {
+      return {
+        ok: true,
+        configured: false,
+        message: 'Using built-in 100% offline smart coach (no cloud URL set).',
+      };
+    }
+    try {
+      const res = await fetch(`${trimmed.replace(/\/$/, '')}/health`, {
+        method: 'GET',
+      });
+      if (!res.ok) {
+        return {
+          ok: false,
+          configured: false,
+          message: `Proxy responded with HTTP ${res.status}.`,
+        };
+      }
+      const data = (await res.json()) as { ok?: boolean; configured?: boolean };
+      if (data.ok && data.configured) {
+        return {
+          ok: true,
+          configured: true,
+          message: 'Connected to Gemini Zero-Log Worker!',
+        };
+      }
+      return {
+        ok: false,
+        configured: false,
+        message: 'Worker is reachable, but GEMINI_API_KEY secret is not configured yet.',
+      };
+    } catch {
+      return {
+        ok: false,
+        configured: false,
+        message: 'Could not reach proxy URL — Stillness will use the offline coach automatically.',
+      };
+    }
+  },
+
   async suggestOfflineSwap(req: CoachSuggestionRequest): Promise<CoachReply> {
     const trimmedUrl = req.workerUrl.trim();
     if (trimmedUrl) {

@@ -122,6 +122,8 @@ export interface PermissionStatus {
   usageAccess: boolean;
   overlayPermission: boolean;
   notifications: boolean;
+  batteryUnrestricted?: boolean;
+  deviceManufacturer?: string;
   platformSupported: boolean;
 }
 

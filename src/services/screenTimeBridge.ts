@@ -63,11 +63,19 @@ interface NativeStillnessMonitorModule {
   getPermissionStatus(): Promise<PermissionStatus>;
   openUsageAccessSettings(): Promise<void>;
   openOverlaySettings(): Promise<void>;
+  openBatteryOptimizationSettings?: () => Promise<void>;
+  openAppDetailsSettings?: () => Promise<void>;
   requestNotificationPermission(): Promise<boolean>;
   getInstalledApps(): Promise<InstalledAppInfo[]>;
   getTodayUsageStats(): Promise<AppUsageSnapshot[]>;
   getWeeklyUsageStats?: () => Promise<WeeklyUsagePayload>;
   syncMonitorConfig(configJson: string): Promise<boolean>;
+  updateWidgetSnapshot?: (
+    reclaimedMinutes: number,
+    trackedMinutes: number,
+    activeMode: string,
+    guardActive: boolean
+  ) => Promise<boolean>;
   startMonitoringService(): Promise<boolean>;
   stopMonitoringService(): Promise<boolean>;
   isMonitoringRunning(): Promise<boolean>;
@@ -120,6 +128,40 @@ export const ScreenTimeBridge = {
     const mod = getNativeModule();
     if (mod) {
       await mod.openOverlaySettings();
+    }
+  },
+
+  async openBatteryOptimizationSettings(): Promise<void> {
+    const mod = getNativeModule();
+    if (mod && typeof mod.openBatteryOptimizationSettings === 'function') {
+      await mod.openBatteryOptimizationSettings();
+    }
+  },
+
+  async openAppDetailsSettings(): Promise<void> {
+    const mod = getNativeModule();
+    if (mod && typeof mod.openAppDetailsSettings === 'function') {
+      await mod.openAppDetailsSettings();
+    }
+  },
+
+  async updateWidgetSnapshot(
+    reclaimedMinutes: number,
+    trackedMinutes: number,
+    activeMode: string,
+    guardActive: boolean
+  ): Promise<boolean> {
+    const mod = getNativeModule();
+    if (!mod || typeof mod.updateWidgetSnapshot !== 'function') return false;
+    try {
+      return await mod.updateWidgetSnapshot(
+        reclaimedMinutes,
+        trackedMinutes,
+        activeMode,
+        guardActive
+      );
+    } catch {
+      return false;
     }
   },
 

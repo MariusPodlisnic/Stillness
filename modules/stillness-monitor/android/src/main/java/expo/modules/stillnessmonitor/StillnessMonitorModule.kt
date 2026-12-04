@@ -11,6 +11,7 @@ import android.graphics.Canvas
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
 import android.util.Base64
@@ -37,6 +38,8 @@ class StillnessMonitorModule : Module() {
         "usageAccess" to hasUsageAccessPermission(),
         "overlayPermission" to hasOverlayPermission(),
         "notifications" to hasNotificationPermission(),
+        "batteryUnrestricted" to isIgnoringBatteryOptimizations(),
+        "deviceManufacturer" to (Build.MANUFACTURER ?: ""),
         "platformSupported" to true
       )
     }
@@ -56,6 +59,44 @@ class StillnessMonitorModule : Module() {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       }
       context.startActivity(intent)
+    }
+
+    AsyncFunction("openBatteryOptimizationSettings") {
+      try {
+        val intent = Intent(
+          Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+          Uri.parse("package:${context.packageName}")
+        ).apply {
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+      } catch (_: Throwable) {
+        val fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(fallback)
+      }
+    }
+
+    AsyncFunction("openAppDetailsSettings") {
+      val intent = Intent(
+        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        Uri.parse("package:${context.packageName}")
+      ).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      context.startActivity(intent)
+    }
+
+    AsyncFunction("updateWidgetSnapshot") { reclaimedMinutes: Int, trackedMinutes: Int, activeMode: String, guardActive: Boolean ->
+      StillnessWidgetProvider.saveSnapshotAndRefresh(
+        context = context,
+        reclaimedMinutes = reclaimedMinutes,
+        trackedMinutes = trackedMinutes,
+        activeMode = activeMode,
+        guardActive = guardActive
+      )
+      true
     }
 
     AsyncFunction("requestNotificationPermission") {
@@ -249,6 +290,11 @@ class StillnessMonitorModule : Module() {
 
   private fun hasOverlayPermission(): Boolean {
     return Settings.canDrawOverlays(context)
+  }
+
+  private fun isIgnoringBatteryOptimizations(): Boolean {
+    val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+    return pm.isIgnoringBatteryOptimizations(context.packageName)
   }
 
   private fun hasNotificationPermission(): Boolean {

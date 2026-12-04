@@ -9,13 +9,16 @@ import {
   View,
 } from 'react-native';
 import {
+  BatteryCharging,
   CheckCircle2,
   Lock,
   Palette,
   Plus,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Trash2,
+  Wifi,
 } from 'lucide-react-native';
 
 import {
@@ -26,6 +29,8 @@ import {
   SectionHeader,
 } from '@/components/cozy/CozyPrimitives';
 import { useStillness } from '@/context/StillnessContext';
+import { AICoachService, CoachHealthResult } from '@/services/aiCoach';
+import { BillingAdapter } from '@/services/entitlements';
 import { ScreenTimeBridge } from '@/services/screenTimeBridge';
 import { useCozyTheme } from '@/theme/ThemeProvider';
 import { PALETTES, Radii } from '@/theme/tokens';
@@ -67,9 +72,32 @@ export default function SettingsScreen() {
   const [customQuoteInput, setCustomQuoteInput] = useState('');
   const [customSwapInput, setCustomSwapInput] = useState('');
   const [workerUrlDraft, setWorkerUrlDraft] = useState(preferences.coachWorkerUrl);
+  const [testingWorker, setTestingWorker] = useState(false);
+  const [workerHealth, setWorkerHealth] = useState<CoachHealthResult | null>(null);
 
   const customQuotes = quotes.filter((q) => q.isCustom);
   const customSwaps = swaps.filter((s) => s.isCustom);
+  const manufacturerLower = (permissions.deviceManufacturer ?? '').toLowerCase();
+  const isXiaomiFamily =
+    manufacturerLower.includes('xiaomi') ||
+    manufacturerLower.includes('poco') ||
+    manufacturerLower.includes('redmi');
+
+  const handleTestWorker = async () => {
+    setTestingWorker(true);
+    try {
+      await updatePreferences({ coachWorkerUrl: workerUrlDraft.trim() });
+      const res = await AICoachService.testConnection(workerUrlDraft.trim());
+      setWorkerHealth(res);
+    } finally {
+      setTestingWorker(false);
+    }
+  };
+
+  const handleRestorePurchases = async () => {
+    const res = await BillingAdapter.restorePurchases();
+    Alert.alert('Restore Purchases', res.message);
+  };
 
   const handleSelectTheme = async (id: CozyThemeId, requiresPro: boolean) => {
     if (requiresPro && !isPro) {
@@ -145,7 +173,20 @@ export default function SettingsScreen() {
             : 'Upgrade anytime for Hard Mode, AI Coach, unlimited limits & cozy themes.'}
         </Text>
         {!isPro ? (
-          <CozyButton label="Explore Stillness Pro" variant="accent" onPress={() => openPaywall()} />
+          <View style={styles.rowBetween}>
+            <CozyButton
+              label="Explore Stillness Pro"
+              variant="accent"
+              onPress={() => openPaywall()}
+              style={{ flex: 1 }}
+            />
+            <CozyButton
+              label="Restore"
+              variant="ghost"
+              compact
+              onPress={() => void handleRestorePurchases()}
+            />
+          </View>
         ) : null}
 
         <View style={[styles.divider, { backgroundColor: palette.border }]} />
@@ -342,6 +383,56 @@ export default function SettingsScreen() {
             />
           )}
         </View>
+        <View style={styles.rowBetween}>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.labelMedium, { color: palette.text }]}>Battery Unrestricted</Text>
+            <Text style={[styles.labelSmall, { color: palette.textMuted }]}>
+              Prevents Android from sleeping the background guard
+            </Text>
+          </View>
+          {permissions.batteryUnrestricted ? (
+            <CheckCircle2 size={18} color={palette.primary} />
+          ) : (
+            <CozyButton
+              label="Allow"
+              variant="secondary"
+              compact
+              icon={<BatteryCharging size={14} color={palette.text} />}
+              onPress={async () => {
+                await ScreenTimeBridge.openBatteryOptimizationSettings();
+                await refreshSystemState();
+              }}
+            />
+          )}
+        </View>
+      </CozyCard>
+
+      {/* POCO / Xiaomi HyperOS Reliability & Home Widget Helper */}
+      <SectionHeader
+        title={isXiaomiFamily ? 'POCO / HyperOS Setup Helper' : 'Background & Widget Tips'}
+        subtitle="Keep the Cozy Shield & Home Widget running smoothly"
+      />
+      <CozyCard style={{ gap: 10 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Smartphone size={17} color={palette.accent} />
+          <Text style={[styles.labelMedium, { color: palette.text }]}>
+            {isXiaomiFamily
+              ? 'Recommended for HyperOS / MIUI phones'
+              : 'Extra Android Reliability & Widget'}
+          </Text>
+        </View>
+        <Text style={[styles.helperText, { color: palette.textSecondary }]}>
+          • Open App Info → Other permissions → enable “Display pop-up windows while running in the
+          background” & Autostart.{'\n'}
+          • Long-press your home screen → Widgets → add “Stillness · Daily Calm” to see reclaimed
+          time at a glance.
+        </Text>
+        <CozyButton
+          label="Open Stillness App Info"
+          variant="secondary"
+          compact
+          onPress={() => void ScreenTimeBridge.openAppDetailsSettings()}
+        />
       </CozyCard>
 
       {/* Optional Gemini Proxy Endpoint */}
@@ -351,7 +442,7 @@ export default function SettingsScreen() {
       />
       <CozyCard style={{ gap: 10 }}>
         <TextInput
-          placeholder="https://stillness-coach.your-subdomain.workers.dev"
+          placeholder="https://stillness-coach-worker.your-subdomain.workers.dev"
           placeholderTextColor={palette.textMuted}
           autoCapitalize="none"
           autoCorrect={false}
@@ -362,12 +453,43 @@ export default function SettingsScreen() {
             { backgroundColor: palette.surfaceSubtle, color: palette.text, borderColor: palette.border },
           ]}
         />
-        <CozyButton
-          label="Save Endpoint"
-          variant="secondary"
-          compact
-          onPress={() => void updatePreferences({ coachWorkerUrl: workerUrlDraft.trim() })}
-        />
+        <View style={styles.rowBetween}>
+          <CozyButton
+            label="Save Endpoint"
+            variant="secondary"
+            compact
+            onPress={() => void updatePreferences({ coachWorkerUrl: workerUrlDraft.trim() })}
+            style={{ flex: 1 }}
+          />
+          <CozyButton
+            label={testingWorker ? 'Testing...' : 'Test Connection'}
+            variant="primary"
+            compact
+            disabled={testingWorker}
+            icon={<Wifi size={13} color={palette.primaryText} />}
+            onPress={() => void handleTestWorker()}
+            style={{ flex: 1 }}
+          />
+        </View>
+        {workerHealth ? (
+          <View
+            style={[
+              styles.healthBanner,
+              {
+                backgroundColor: workerHealth.ok ? palette.primarySoft : palette.warningSoft,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.healthText,
+                { color: workerHealth.ok ? palette.primary : palette.warning },
+              ]}
+            >
+              {workerHealth.message}
+            </Text>
+          </View>
+        ) : null}
       </CozyCard>
 
       {/* Privacy & Data Ownership */}
@@ -486,5 +608,15 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 13,
     lineHeight: 19,
+  },
+  healthBanner: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: Radii.md,
+  },
+  healthText: {
+    fontSize: 12,
+    fontWeight: '600',
+    lineHeight: 17,
   },
 });
