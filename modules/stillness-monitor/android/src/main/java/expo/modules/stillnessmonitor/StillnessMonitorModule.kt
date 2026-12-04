@@ -266,6 +266,7 @@ class StillnessMonitorModule : Module() {
           putExtra(StillnessShieldActivity.EXTRA_PACKAGE_NAME, "")
           putExtra(StillnessShieldActivity.EXTRA_QUOTE, quote)
           putExtra(StillnessShieldActivity.EXTRA_SWAP, swapIdea)
+          putExtra(StillnessShieldActivity.EXTRA_USED_MINUTES, 32)
           putExtra(StillnessShieldActivity.EXTRA_IS_PREVIEW, true)
         }
         context.startActivity(intent)

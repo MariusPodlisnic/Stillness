@@ -209,6 +209,8 @@ class StillnessMonitorService : Service() {
     val categoryId = if (matchedApp.isNull("categoryId")) null else matchedApp.optString("categoryId")
     val appLimitMinutes = if (matchedApp.isNull("dailyLimitMinutes")) -1 else matchedApp.optInt("dailyLimitMinutes", -1)
     val nowMs = System.currentTimeMillis()
+    val usageMap = StillnessUsageTracker.queryTodayUsage(this)
+    val appUsedMinutes = ((usageMap[fgPackage]?.totalForegroundMs ?: 0L) / 60_000L).toInt()
 
     // 0. Check 1-Tap Focus Session first (shields all tracked apps calmly)
     val focusUntilMs = if (config.isNull("focusSessionUntilMs")) 0L else config.optLong("focusSessionUntilMs", 0L)
@@ -225,7 +227,8 @@ class StillnessMonitorService : Service() {
         quote = quoteText,
         swapIdea = swapIdea,
         mode = "focus",
-        subtitleOverride = "$focusLabel active · ${remainingMins}m remaining"
+        subtitleOverride = "$focusLabel active · ${remainingMins}m remaining",
+        usedMinutesToday = appUsedMinutes
       )
       return
     }
@@ -260,9 +263,6 @@ class StillnessMonitorService : Service() {
     val scheduleDifficulty = findActiveScheduleDifficulty(config, categoryId)
 
     // 2. Check usage limits (per-app budget & category daily pool)
-    val usageMap = StillnessUsageTracker.queryTodayUsage(this)
-    val appUsedMinutes = ((usageMap[fgPackage]?.totalForegroundMs ?: 0L) / 60_000L).toInt()
-
     var limitExceeded = false
     var shieldSubtitle: String? = null
 
@@ -322,7 +322,8 @@ class StillnessMonitorService : Service() {
         quote = quoteText,
         swapIdea = swapIdea,
         mode = "limit",
-        subtitleOverride = shieldSubtitle
+        subtitleOverride = shieldSubtitle,
+        usedMinutesToday = appUsedMinutes
       )
       return
     }
@@ -339,7 +340,8 @@ class StillnessMonitorService : Service() {
         quote = quoteText,
         swapIdea = swapIdea,
         mode = "launch_pause",
-        subtitleOverride = "Are you opening $appName on purpose?"
+        subtitleOverride = "Are you opening $appName on purpose?",
+        usedMinutesToday = appUsedMinutes
       )
     }
   }
@@ -413,7 +415,8 @@ class StillnessMonitorService : Service() {
     quote: String,
     swapIdea: String,
     mode: String = "limit",
-    subtitleOverride: String? = null
+    subtitleOverride: String? = null,
+    usedMinutesToday: Int = -1
   ) {
     if ((difficulty == "easy" && mode == "limit") || !Settings.canDrawOverlays(this)) {
       postGentleReminderNotification(this, appName, quote, swapIdea)
@@ -428,6 +431,7 @@ class StillnessMonitorService : Service() {
       putExtra(StillnessShieldActivity.EXTRA_QUOTE, quote)
       putExtra(StillnessShieldActivity.EXTRA_SWAP, swapIdea)
       putExtra(StillnessShieldActivity.EXTRA_MODE, mode)
+      putExtra(StillnessShieldActivity.EXTRA_USED_MINUTES, usedMinutesToday)
       if (subtitleOverride != null) {
         putExtra(StillnessShieldActivity.EXTRA_SUBTITLE, subtitleOverride)
       }
