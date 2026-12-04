@@ -102,6 +102,9 @@ async function migrateAndSeed(db: SQLite.SQLiteDatabase): Promise<void> {
       color TEXT NOT NULL,
       daily_limit_minutes INTEGER NOT NULL,
       difficulty_override TEXT,
+      session_cap_minutes INTEGER,
+      session_cooldown_minutes INTEGER NOT NULL DEFAULT 15,
+      mindful_launch_pause INTEGER NOT NULL DEFAULT 0,
       enabled INTEGER NOT NULL DEFAULT 1,
       sort_order INTEGER NOT NULL DEFAULT 0
     );
@@ -159,6 +162,23 @@ async function migrateAndSeed(db: SQLite.SQLiteDatabase): Promise<void> {
     );
   `);
 
+  // Safe incremental column migrations for existing installs
+  const catCols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(categories)');
+  const colNames = new Set(catCols.map((c) => c.name));
+  if (!colNames.has('session_cap_minutes')) {
+    await db.execAsync('ALTER TABLE categories ADD COLUMN session_cap_minutes INTEGER;');
+  }
+  if (!colNames.has('session_cooldown_minutes')) {
+    await db.execAsync(
+      'ALTER TABLE categories ADD COLUMN session_cooldown_minutes INTEGER NOT NULL DEFAULT 15;'
+    );
+  }
+  if (!colNames.has('mindful_launch_pause')) {
+    await db.execAsync(
+      'ALTER TABLE categories ADD COLUMN mindful_launch_pause INTEGER NOT NULL DEFAULT 0;'
+    );
+  }
+
   const prefRow = await db.getFirstAsync<{ value: string }>(
     'SELECT value FROM kv_preferences WHERE key = ?',
     ['user_preferences']
@@ -173,8 +193,8 @@ async function migrateAndSeed(db: SQLite.SQLiteDatabase): Promise<void> {
     for (const cat of STARTER_CATEGORIES) {
       await db.runAsync(
         `INSERT OR IGNORE INTO categories
-         (id, name, icon, color, daily_limit_minutes, difficulty_override, enabled, sort_order)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+         (id, name, icon, color, daily_limit_minutes, difficulty_override, session_cap_minutes, session_cooldown_minutes, mindful_launch_pause, enabled, sort_order)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           cat.id,
           cat.name,
@@ -182,6 +202,9 @@ async function migrateAndSeed(db: SQLite.SQLiteDatabase): Promise<void> {
           cat.color,
           cat.dailyLimitMinutes,
           cat.difficultyOverride,
+          cat.sessionCapMinutes,
+          cat.sessionCooldownMinutes,
+          cat.mindfulLaunchPause ? 1 : 0,
           cat.enabled ? 1 : 0,
           cat.sortOrder,
         ]
@@ -265,6 +288,9 @@ export async function loadAllLocalData(): Promise<HydratedState> {
     color: string;
     daily_limit_minutes: number;
     difficulty_override: string | null;
+    session_cap_minutes: number | null;
+    session_cooldown_minutes: number | null;
+    mindful_launch_pause: number | null;
     enabled: number;
     sort_order: number;
   }>('SELECT * FROM categories ORDER BY sort_order ASC, name ASC');
@@ -276,6 +302,9 @@ export async function loadAllLocalData(): Promise<HydratedState> {
     color: r.color,
     dailyLimitMinutes: r.daily_limit_minutes,
     difficultyOverride: (r.difficulty_override as DifficultyLevel | null) ?? null,
+    sessionCapMinutes: r.session_cap_minutes ?? null,
+    sessionCooldownMinutes: r.session_cooldown_minutes ?? 15,
+    mindfulLaunchPause: r.mindful_launch_pause === 1,
     enabled: r.enabled === 1,
     sortOrder: r.sort_order,
   }));
@@ -419,8 +448,8 @@ export async function upsertCategory(cat: CategoryRule): Promise<void> {
   const db = await getDb();
   await db.runAsync(
     `INSERT OR REPLACE INTO categories
-     (id, name, icon, color, daily_limit_minutes, difficulty_override, enabled, sort_order)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+     (id, name, icon, color, daily_limit_minutes, difficulty_override, session_cap_minutes, session_cooldown_minutes, mindful_launch_pause, enabled, sort_order)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       cat.id,
       cat.name,
@@ -428,6 +457,9 @@ export async function upsertCategory(cat: CategoryRule): Promise<void> {
       cat.color,
       cat.dailyLimitMinutes,
       cat.difficultyOverride,
+      cat.sessionCapMinutes,
+      cat.sessionCooldownMinutes,
+      cat.mindfulLaunchPause ? 1 : 0,
       cat.enabled ? 1 : 0,
       cat.sortOrder,
     ]

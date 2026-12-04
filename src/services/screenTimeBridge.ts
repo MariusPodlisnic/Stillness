@@ -15,11 +15,16 @@ import {
 export interface NativeMonitorConfig {
   enabled: boolean;
   globalDifficulty: 'easy' | 'medium' | 'hard';
+  focusSessionUntilMs: number | null;
+  focusSessionLabel: string;
   categories: {
     id: string;
     name: string;
     dailyLimitMinutes: number;
     effectiveDifficulty: 'easy' | 'medium' | 'hard';
+    sessionCapMinutes: number | null;
+    sessionCooldownMinutes: number;
+    mindfulLaunchPause: boolean;
     enabled: boolean;
   }[];
   apps: {

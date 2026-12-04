@@ -37,6 +37,8 @@ import { Radii, Spacing } from '@/theme/tokens';
 import { DifficultyLevel } from '@/types/stillness';
 
 const QUICK_BUDGET_PRESETS = [15, 30, 45, 60, 90];
+const SESSION_CAP_OPTIONS: (number | null)[] = [null, 5, 10, 15, 20, 30];
+const COOLDOWN_OPTIONS = [10, 15, 30];
 const DAY_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
 interface RhythmBar {
@@ -204,6 +206,32 @@ export function CategoryDetailModal({
   const handleToggleEnabled = async (enabled: boolean) => {
     if (!enabled && guardEditLock()) return;
     await saveCategory({ ...category, enabled });
+  };
+
+  const handleSetSessionCap = async (minutes: number | null) => {
+    if (minutes === null && category.sessionCapMinutes !== null && guardEditLock()) return;
+    if (
+      minutes !== null &&
+      category.sessionCapMinutes !== null &&
+      minutes > category.sessionCapMinutes &&
+      guardEditLock()
+    ) {
+      return;
+    }
+    void Haptics.selectionAsync();
+    await saveCategory({ ...category, sessionCapMinutes: minutes });
+  };
+
+  const handleSetSessionCooldown = async (minutes: number) => {
+    if (minutes < category.sessionCooldownMinutes && guardEditLock()) return;
+    void Haptics.selectionAsync();
+    await saveCategory({ ...category, sessionCooldownMinutes: minutes });
+  };
+
+  const handleToggleLaunchPause = async (enabled: boolean) => {
+    if (!enabled && guardEditLock()) return;
+    void Haptics.selectionAsync();
+    await saveCategory({ ...category, mindfulLaunchPause: enabled });
   };
 
   return (
@@ -567,6 +595,110 @@ export function CategoryDetailModal({
             </View>
           </View>
 
+          {/* Anti-Binge Session Cap & Mindful Launch Pause */}
+          <View
+            style={[
+              styles.card,
+              { backgroundColor: palette.surface, borderColor: palette.border, gap: 14 },
+            ]}
+          >
+            <View>
+              <Text style={[styles.sectionTitle, { color: palette.text }]}>
+                Anti-Doomscroll Friction
+              </Text>
+              <Text style={[styles.sectionSub, { color: palette.textMuted }]}>
+                Break mindless loops before your whole budget disappears
+              </Text>
+            </View>
+
+            {/* Session Cap */}
+            <View style={{ gap: 8 }}>
+              <Text style={[styles.labelSmall, { color: palette.textMuted }]}>
+                Max Continuous Sitting (Session Cap)
+              </Text>
+              <View style={styles.presetsRow}>
+                {SESSION_CAP_OPTIONS.map((mins) => {
+                  const selected = category.sessionCapMinutes === mins;
+                  return (
+                    <Pressable
+                      key={mins === null ? 'off' : String(mins)}
+                      onPress={() => void handleSetSessionCap(mins)}
+                      style={[
+                        styles.presetChip,
+                        {
+                          backgroundColor: selected ? palette.primary : palette.surfaceSubtle,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.presetText,
+                          { color: selected ? palette.primaryText : palette.textSecondary },
+                        ]}
+                      >
+                        {mins === null ? 'Off' : `${mins}m`}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
+            {/* Cooldown Breather when Session Cap is enabled */}
+            {category.sessionCapMinutes !== null ? (
+              <View style={styles.rowBetween}>
+                <Text style={[styles.labelSmall, { color: palette.textMuted }]}>
+                  Breather cooldown
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  {COOLDOWN_OPTIONS.map((mins) => {
+                    const selected = category.sessionCooldownMinutes === mins;
+                    return (
+                      <Pressable
+                        key={mins}
+                        onPress={() => void handleSetSessionCooldown(mins)}
+                        style={[
+                          styles.cooldownChip,
+                          {
+                            backgroundColor: selected ? palette.accent : palette.surfaceSubtle,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.presetText,
+                            { color: selected ? '#FCF9F4' : palette.textSecondary },
+                          ]}
+                        >
+                          {mins}m
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            ) : null}
+
+            {/* Mindful Launch Pause Switch */}
+            <View style={[styles.dividerLine, { backgroundColor: palette.border }]} />
+            <View style={styles.rowBetween}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.appName, { color: palette.text }]}>
+                  Mindful 5s Launch Pause
+                </Text>
+                <Text style={[styles.appMeta, { color: palette.textMuted }]}>
+                  Ask “is this intentional?” for 5 seconds when opening apps here
+                </Text>
+              </View>
+              <Switch
+                value={category.mindfulLaunchPause}
+                trackColor={{ false: palette.border, true: palette.primary }}
+                thumbColor={palette.surfaceElevated}
+                onValueChange={(v) => void handleToggleLaunchPause(v)}
+              />
+            </View>
+          </View>
+
           {/* App Breakdown Inside Category */}
           <View
             style={[
@@ -878,6 +1010,15 @@ const styles = StyleSheet.create({
   presetText: {
     fontSize: 12,
     fontWeight: '700',
+  },
+  cooldownChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: Radii.pill,
+  },
+  dividerLine: {
+    height: 1,
+    width: '100%',
   },
   labelSmall: {
     fontSize: 12,

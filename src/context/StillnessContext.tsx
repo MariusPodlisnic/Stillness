@@ -97,6 +97,8 @@ interface StillnessContextValue {
   updatePreferences: (patch: Partial<UserPreferences>) => Promise<void>;
   setGlobalDifficulty: (level: DifficultyLevel) => Promise<boolean>;
   activateHardModeLock: (minutes?: number) => Promise<void>;
+  startFocusSession: (durationMinutes: number, label: string) => Promise<void>;
+  endFocusSession: (completed?: boolean) => Promise<void>;
 
   saveCategory: (cat: CategoryRule) => Promise<void>;
   removeCategory: (id: string) => Promise<void>;
@@ -352,6 +354,34 @@ export function StillnessProvider({ children }: { children: React.ReactNode }) {
     [preferences.hardModeCooldownMinutes, updatePreferences]
   );
 
+  const startFocusSession = useCallback(
+    async (durationMinutes: number, label: string) => {
+      await updatePreferences({
+        focusSessionUntilMs: Date.now() + durationMinutes * 60_000,
+        focusSessionDurationMinutes: durationMinutes,
+        focusSessionLabel: label,
+        monitorEnabled: true,
+      });
+      if (!monitorRunning) {
+        const started = await ScreenTimeBridge.startMonitoringService();
+        setMonitorRunning(started);
+      }
+    },
+    [monitorRunning, updatePreferences]
+  );
+
+  const endFocusSession = useCallback(
+    async (completed: boolean = false) => {
+      await updatePreferences({
+        focusSessionUntilMs: null,
+        completedFocusSessions: completed
+          ? preferences.completedFocusSessions + 1
+          : preferences.completedFocusSessions,
+      });
+    },
+    [preferences.completedFocusSessions, updatePreferences]
+  );
+
   const saveCategory = useCallback(async (cat: CategoryRule) => {
     await dbUpsertCategory(cat);
     setCategories((prev) => {
@@ -492,6 +522,8 @@ export function StillnessProvider({ children }: { children: React.ReactNode }) {
     updatePreferences,
     setGlobalDifficulty,
     activateHardModeLock,
+    startFocusSession,
+    endFocusSession,
     saveCategory,
     removeCategory,
     saveAppRule,

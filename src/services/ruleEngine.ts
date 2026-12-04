@@ -139,6 +139,8 @@ export function buildNativeMonitorConfig(
   return {
     enabled: preferences.monitorEnabled,
     globalDifficulty: effectiveGlobal,
+    focusSessionUntilMs: preferences.focusSessionUntilMs,
+    focusSessionLabel: preferences.focusSessionLabel,
     categories: categories.map((cat) => {
       const resolved = resolveCategoryDifficulty(cat, effectiveGlobal);
       const gatedDifficulty: DifficultyLevel = !isPro && resolved === 'hard' ? 'medium' : resolved;
@@ -147,6 +149,9 @@ export function buildNativeMonitorConfig(
         name: cat.name,
         dailyLimitMinutes: cat.dailyLimitMinutes,
         effectiveDifficulty: gatedDifficulty,
+        sessionCapMinutes: cat.sessionCapMinutes,
+        sessionCooldownMinutes: cat.sessionCooldownMinutes,
+        mindfulLaunchPause: cat.mindfulLaunchPause,
         enabled: cat.enabled,
       };
     }),

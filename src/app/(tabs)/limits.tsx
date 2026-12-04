@@ -128,6 +128,9 @@ export default function LimitsScreen() {
       color: CATEGORY_COLORS[categories.length % CATEGORY_COLORS.length],
       dailyLimitMinutes: newCatLimit,
       difficultyOverride: null,
+      sessionCapMinutes: 15,
+      sessionCooldownMinutes: 15,
+      mindfulLaunchPause: false,
       enabled: true,
       sortOrder: categories.length,
     });
@@ -280,17 +283,77 @@ export default function LimitsScreen() {
             </View>
 
             <View style={styles.rowBetween}>
-              <Pressable
-                onPress={() => void handleCycleCategoryDifficulty(cat)}
-                style={[styles.overrideChip, { backgroundColor: palette.surfaceSubtle }]}
-              >
-                <Text style={[styles.overrideText, { color: palette.textSecondary }]}>
-                  Pace:{' '}
-                  {cat.difficultyOverride
-                    ? cat.difficultyOverride.toUpperCase()
-                    : `Inherit (${preferences.globalDifficulty.toUpperCase()})`}
-                </Text>
-              </Pressable>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, flex: 1 }}>
+                <Pressable
+                  onPress={() => void handleCycleCategoryDifficulty(cat)}
+                  style={[styles.overrideChip, { backgroundColor: palette.surfaceSubtle }]}
+                >
+                  <Text style={[styles.overrideText, { color: palette.textSecondary }]}>
+                    Pace:{' '}
+                    {cat.difficultyOverride
+                      ? cat.difficultyOverride.toUpperCase()
+                      : `Auto (${preferences.globalDifficulty.toUpperCase()})`}
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => {
+                    if (guardEditLock()) return;
+                    const nextCap =
+                      cat.sessionCapMinutes === null
+                        ? 10
+                        : cat.sessionCapMinutes === 10
+                          ? 20
+                          : null;
+                    void saveCategory({ ...cat, sessionCapMinutes: nextCap });
+                  }}
+                  style={[
+                    styles.overrideChip,
+                    {
+                      backgroundColor:
+                        cat.sessionCapMinutes !== null ? palette.primarySoft : palette.surfaceSubtle,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.overrideText,
+                      {
+                        color:
+                          cat.sessionCapMinutes !== null ? palette.primary : palette.textSecondary,
+                      },
+                    ]}
+                  >
+                    {cat.sessionCapMinutes ? `Cap: ${cat.sessionCapMinutes}m` : 'No Cap'}
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => {
+                    if (cat.mindfulLaunchPause && guardEditLock()) return;
+                    void saveCategory({ ...cat, mindfulLaunchPause: !cat.mindfulLaunchPause });
+                  }}
+                  style={[
+                    styles.overrideChip,
+                    {
+                      backgroundColor: cat.mindfulLaunchPause
+                        ? palette.accentSoft
+                        : palette.surfaceSubtle,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.overrideText,
+                      {
+                        color: cat.mindfulLaunchPause ? palette.accent : palette.textSecondary,
+                      },
+                    ]}
+                  >
+                    {cat.mindfulLaunchPause ? '5s Pause: ON' : '5s Pause: OFF'}
+                  </Text>
+                </Pressable>
+              </View>
 
               {categories.length > 1 ? (
                 <Pressable

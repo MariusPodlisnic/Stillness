@@ -16,6 +16,13 @@ object StillnessUsageTracker {
   private val snoozeUntilMap = ConcurrentHashMap<String, Long>()
   // Last notification/shield timestamp per package to avoid spamming every poll
   private val lastTriggerMap = ConcurrentHashMap<String, Long>()
+  // Mindful Launch Pause pass (packageName -> epochMs until next launch check)
+  private val mindfulPassUntilMap = ConcurrentHashMap<String, Long>()
+  // Continuous sitting tracker per category/app key
+  private val sessionStartMap = ConcurrentHashMap<String, Long>()
+  private val sessionLastSeenMap = ConcurrentHashMap<String, Long>()
+  // Active session-cap cooldown breather per category/app key
+  private val sessionCooldownUntilMap = ConcurrentHashMap<String, Long>()
 
   fun prefs(context: Context): SharedPreferences {
     return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -57,6 +64,50 @@ object StillnessUsageTracker {
 
   fun markTriggered(packageName: String, nowMs: Long = System.currentTimeMillis()) {
     lastTriggerMap[packageName] = nowMs
+  }
+
+  fun grantMindfulPass(packageName: String, durationMinutes: Int = 10) {
+    mindfulPassUntilMap[packageName] = System.currentTimeMillis() + durationMinutes * 60_000L
+  }
+
+  fun hasMindfulPass(packageName: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+    val until = mindfulPassUntilMap[packageName] ?: return false
+    if (nowMs >= until) {
+      mindfulPassUntilMap.remove(packageName)
+      return false
+    }
+    return true
+  }
+
+  /**
+   * Records a continuous foreground heartbeat for a category/app sitting.
+   * Resets automatically if the user was away for more than 2 minutes.
+   * Returns total continuous sitting duration in minutes.
+   */
+  fun recordSittingHeartbeat(bucketKey: String, nowMs: Long = System.currentTimeMillis()): Int {
+    val lastSeen = sessionLastSeenMap[bucketKey]
+    if (lastSeen == null || nowMs - lastSeen > 2 * 60_000L) {
+      sessionStartMap[bucketKey] = nowMs
+    }
+    sessionLastSeenMap[bucketKey] = nowMs
+    val started = sessionStartMap[bucketKey] ?: nowMs
+    return ((nowMs - started) / 60_000L).toInt()
+  }
+
+  fun startSessionCooldown(bucketKey: String, cooldownMinutes: Int) {
+    val safeMins = maxOf(1, cooldownMinutes)
+    sessionCooldownUntilMap[bucketKey] = System.currentTimeMillis() + safeMins * 60_000L
+    sessionStartMap.remove(bucketKey)
+    sessionLastSeenMap.remove(bucketKey)
+  }
+
+  fun getSessionCooldownRemainingMinutes(bucketKey: String, nowMs: Long = System.currentTimeMillis()): Int {
+    val until = sessionCooldownUntilMap[bucketKey] ?: return 0
+    if (nowMs >= until) {
+      sessionCooldownUntilMap.remove(bucketKey)
+      return 0
+    }
+    return (((until - nowMs) + 59_999L) / 60_000L).toInt()
   }
 
   fun getLocalMidnightMs(): Long {

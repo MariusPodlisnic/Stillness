@@ -17,6 +17,7 @@ import {
 
 import { BreathingOrb } from '@/components/cozy/BreathingOrb';
 import { CategoryDetailModal } from '@/components/cozy/CategoryDetailModal';
+import { FocusSessionCard } from '@/components/cozy/FocusSessionCard';
 import {
   CozyBadge,
   CozyButton,
@@ -200,6 +201,9 @@ export default function TodayScreen() {
           />
         </View>
       </CozyCard>
+
+      {/* 1-Tap Focus Session */}
+      <FocusSessionCard />
 
       {/* Active Schedules Banner */}
       {activeSchedules.length > 0 ? (

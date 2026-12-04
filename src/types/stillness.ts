@@ -14,6 +14,12 @@ export interface CategoryRule {
   dailyLimitMinutes: number;
   /** Optional per-category override; null inherits the global difficulty preset */
   difficultyOverride: DifficultyLevel | null;
+  /** Optional continuous sitting cap (e.g. 10 min per sitting); null disables session caps */
+  sessionCapMinutes: number | null;
+  /** Cooldown breather in minutes after hitting a session cap */
+  sessionCooldownMinutes: number;
+  /** Show a calm 5-second "is this intentional?" pause when opening apps in this category */
+  mindfulLaunchPause: boolean;
   enabled: boolean;
   sortOrder: number;
 }
@@ -74,6 +80,11 @@ export interface UserPreferences {
   coachInterests: string[];
   coachWorkerUrl: string;
   dailyBaselineMinutes: number;
+  /** Active 1-Tap Focus Session end timestamp (epoch ms), null when idle */
+  focusSessionUntilMs: number | null;
+  focusSessionDurationMinutes: number;
+  focusSessionLabel: string;
+  completedFocusSessions: number;
 }
 
 export interface InstalledAppInfo {

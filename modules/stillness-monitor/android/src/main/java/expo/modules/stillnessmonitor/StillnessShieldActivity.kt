@@ -22,11 +22,14 @@ class StillnessShieldActivity : Activity() {
     const val EXTRA_PACKAGE_NAME = "extra_package_name"
     const val EXTRA_QUOTE = "extra_quote"
     const val EXTRA_SWAP = "extra_swap"
+    const val EXTRA_MODE = "extra_mode"
+    const val EXTRA_SUBTITLE = "extra_subtitle"
     const val EXTRA_IS_PREVIEW = "extra_is_preview"
   }
 
   private var snoozeTimer: CountDownTimer? = null
   private var difficulty: String = "medium"
+  private var mode: String = "limit"
   private var targetPackage: String = ""
   private var isPreview: Boolean = false
 
@@ -34,12 +37,14 @@ class StillnessShieldActivity : Activity() {
     super.onCreate(savedInstanceState)
 
     difficulty = intent.getStringExtra(EXTRA_DIFFICULTY) ?: "medium"
+    mode = intent.getStringExtra(EXTRA_MODE) ?: "limit"
     val appName = intent.getStringExtra(EXTRA_APP_NAME) ?: "App"
     targetPackage = intent.getStringExtra(EXTRA_PACKAGE_NAME) ?: ""
     val quote = intent.getStringExtra(EXTRA_QUOTE)
       ?: "Your attention is your warmest gift. Save a little for real life."
     val swapIdea = intent.getStringExtra(EXTRA_SWAP)
       ?: "Step away for a glass of water and 5 slow breaths."
+    val subtitleOverride = intent.getStringExtra(EXTRA_SUBTITLE)
     isPreview = intent.getBooleanExtra(EXTRA_IS_PREVIEW, false)
 
     val themeObj = loadThemeFromConfig()
@@ -66,23 +71,42 @@ class StillnessShieldActivity : Activity() {
     }
 
     val badge = TextView(this).apply {
-      text = if (difficulty == "hard") "STILLNESS · HARD MODE" else "STILLNESS · MINDFUL PAUSE"
+      text = when {
+        mode == "launch_pause" -> "STILLNESS · MINDFUL LAUNCH"
+        mode == "focus" -> "STILLNESS · FOCUS SESSION"
+        difficulty == "hard" -> "STILLNESS · HARD MODE"
+        else -> "STILLNESS · MINDFUL PAUSE"
+      }
       setTextColor(sagePrimary)
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
       typeface = Typeface.DEFAULT_BOLD
       setPadding(dp(14), dp(6), dp(14), dp(6))
       background = roundedRect(sageSoft, dp(99), 0, Color.TRANSPARENT)
     }
-    root.addView(badge, wrapCentered(bottomMargin = dp(28)))
+    root.addView(badge, wrapCentered(bottomMargin = dp(24)))
 
     val title = TextView(this).apply {
-      text = "$appName limit reached"
+      text = when (mode) {
+        "launch_pause" -> "Opening $appName"
+        "focus" -> "Stay in your focus"
+        else -> "$appName limit reached"
+      }
       setTextColor(inkText)
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
       typeface = Typeface.DEFAULT_BOLD
       gravity = Gravity.CENTER
     }
-    root.addView(title, wrapCentered(bottomMargin = dp(18)))
+    root.addView(title, wrapCentered(bottomMargin = if (subtitleOverride != null) dp(8) else dp(18)))
+
+    if (subtitleOverride != null) {
+      val subView = TextView(this).apply {
+        text = subtitleOverride
+        setTextColor(mutedText)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        gravity = Gravity.CENTER
+      }
+      root.addView(subView, wrapCentered(bottomMargin = dp(18)))
+    }
 
     val quoteView = TextView(this).apply {
       text = "“$quote”"
@@ -132,7 +156,38 @@ class StillnessShieldActivity : Activity() {
     }
     root.addView(closeButton, matchWrap(bottomMargin = dp(12)))
 
-    if (difficulty == "medium") {
+    if (mode == "launch_pause") {
+      val continueBtn = Button(this).apply {
+        text = "Take one calm breath... (5s)"
+        isAllCaps = false
+        isEnabled = false
+        alpha = 0.55f
+        setTextColor(inkText)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        background = roundedRect(subtleBg, dp(16), 0, Color.TRANSPARENT)
+        setPadding(dp(20), dp(14), dp(20), dp(14))
+        setOnClickListener {
+          if (targetPackage.isNotEmpty()) {
+            StillnessUsageTracker.grantMindfulPass(targetPackage, 10)
+          }
+          finish()
+        }
+      }
+      root.addView(continueBtn, matchWrap(bottomMargin = 0))
+
+      snoozeTimer = object : CountDownTimer(5_000L, 1_000L) {
+        override fun onTick(millisUntilFinished: Long) {
+          val sec = (millisUntilFinished / 1000L) + 1
+          continueBtn.text = "Take one calm breath... (${sec}s)"
+        }
+
+        override fun onFinish() {
+          continueBtn.isEnabled = true
+          continueBtn.alpha = 1.0f
+          continueBtn.text = "Continue Mindfully (10m pass)"
+        }
+      }.start()
+    } else if (difficulty == "medium" && mode != "focus") {
       val snoozeBtn = Button(this).apply {
         text = "Breathe for 10s to unlock 5m snooze..."
         isAllCaps = false
@@ -165,7 +220,11 @@ class StillnessShieldActivity : Activity() {
       }.start()
     } else {
       val hardNote = TextView(this).apply {
-        text = "Hard Mode is protecting your focus right now."
+        text = if (mode == "focus") {
+          "Your Focus Session is shielding distractions right now."
+        } else {
+          "Hard Mode is protecting your focus right now."
+        }
         setTextColor(mutedText)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
         gravity = Gravity.CENTER

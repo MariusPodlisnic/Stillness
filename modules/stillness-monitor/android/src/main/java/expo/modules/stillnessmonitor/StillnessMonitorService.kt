@@ -208,20 +208,34 @@ class StillnessMonitorService : Service() {
     val appName = matchedApp.optString("appName", fgPackage)
     val categoryId = if (matchedApp.isNull("categoryId")) null else matchedApp.optString("categoryId")
     val appLimitMinutes = if (matchedApp.isNull("dailyLimitMinutes")) -1 else matchedApp.optInt("dailyLimitMinutes", -1)
+    val nowMs = System.currentTimeMillis()
 
-    // 1. Check active time-of-day schedules first
-    val scheduleDifficulty = findActiveScheduleDifficulty(config, categoryId)
-
-    // 2. Check usage limits (per-app budget & category daily pool)
-    val usageMap = StillnessUsageTracker.queryTodayUsage(this)
-    val appUsedMinutes = ((usageMap[fgPackage]?.totalForegroundMs ?: 0L) / 60_000L).toInt()
-
-    var limitExceeded = false
-    var effectiveDifficulty = config.optString("globalDifficulty", "medium")
-
-    if (appLimitMinutes > 0 && appUsedMinutes >= appLimitMinutes) {
-      limitExceeded = true
+    // 0. Check 1-Tap Focus Session first (shields all tracked apps calmly)
+    val focusUntilMs = if (config.isNull("focusSessionUntilMs")) 0L else config.optLong("focusSessionUntilMs", 0L)
+    if (focusUntilMs > nowMs) {
+      if (!StillnessUsageTracker.canTriggerNow(fgPackage, 4_000L, nowMs)) return
+      StillnessUsageTracker.markTriggered(fgPackage, nowMs)
+      val remainingMins = (((focusUntilMs - nowMs) + 59_999L) / 60_000L).toInt()
+      val focusLabel = config.optString("focusSessionLabel", "Focus Session")
+      val (quoteText, swapIdea) = pickQuoteAndSwap(config)
+      triggerIntervention(
+        difficulty = "hard",
+        targetPackage = fgPackage,
+        appName = appName,
+        quote = quoteText,
+        swapIdea = swapIdea,
+        mode = "focus",
+        subtitleOverride = "$focusLabel active · ${remainingMins}m remaining"
+      )
+      return
     }
+
+    // Resolve matched category rules (budget, session cap, mindful launch pause)
+    var effectiveDifficulty = config.optString("globalDifficulty", "medium")
+    var categoryLimit = 0
+    var sessionCapMinutes = -1
+    var sessionCooldownMinutes = 15
+    var mindfulLaunchPause = false
 
     if (categoryId != null) {
       val categoriesArray = config.optJSONArray("categories")
@@ -230,22 +244,42 @@ class StillnessMonitorService : Service() {
           val cat = categoriesArray.optJSONObject(i) ?: continue
           if (cat.optString("id") == categoryId && cat.optBoolean("enabled", true)) {
             effectiveDifficulty = cat.optString("effectiveDifficulty", effectiveDifficulty)
-            val catLimit = cat.optInt("dailyLimitMinutes", 0)
-            if (catLimit > 0) {
-              var catUsedMs = 0L
-              for (j in 0 until appsArray.length()) {
-                val a = appsArray.optJSONObject(j) ?: continue
-                if (a.optBoolean("enabled", true) && a.optString("categoryId") == categoryId) {
-                  catUsedMs += usageMap[a.optString("packageName")]?.totalForegroundMs ?: 0L
-                }
-              }
-              if ((catUsedMs / 60_000L).toInt() >= catLimit) {
-                limitExceeded = true
-              }
+            categoryLimit = cat.optInt("dailyLimitMinutes", 0)
+            if (!cat.isNull("sessionCapMinutes")) {
+              sessionCapMinutes = cat.optInt("sessionCapMinutes", -1)
             }
+            sessionCooldownMinutes = cat.optInt("sessionCooldownMinutes", 15)
+            mindfulLaunchPause = cat.optBoolean("mindfulLaunchPause", false)
             break
           }
         }
+      }
+    }
+
+    // 1. Check active time-of-day schedules
+    val scheduleDifficulty = findActiveScheduleDifficulty(config, categoryId)
+
+    // 2. Check usage limits (per-app budget & category daily pool)
+    val usageMap = StillnessUsageTracker.queryTodayUsage(this)
+    val appUsedMinutes = ((usageMap[fgPackage]?.totalForegroundMs ?: 0L) / 60_000L).toInt()
+
+    var limitExceeded = false
+    var shieldSubtitle: String? = null
+
+    if (appLimitMinutes > 0 && appUsedMinutes >= appLimitMinutes) {
+      limitExceeded = true
+    }
+
+    if (categoryId != null && categoryLimit > 0) {
+      var catUsedMs = 0L
+      for (j in 0 until appsArray.length()) {
+        val a = appsArray.optJSONObject(j) ?: continue
+        if (a.optBoolean("enabled", true) && a.optString("categoryId") == categoryId) {
+          catUsedMs += usageMap[a.optString("packageName")]?.totalForegroundMs ?: 0L
+        }
+      }
+      if ((catUsedMs / 60_000L).toInt() >= categoryLimit) {
+        limitExceeded = true
       }
     }
 
@@ -254,18 +288,60 @@ class StillnessMonitorService : Service() {
       effectiveDifficulty = scheduleDifficulty
     }
 
-    if (!limitExceeded) return
-
-    val cooldownMs = when (effectiveDifficulty) {
-      "easy" -> 5 * 60_000L
-      "medium" -> 15_000L
-      else -> 4_000L
+    // 3. Check Session / Binge Cap & Cooldown Breather
+    val sessionBucket = categoryId ?: fgPackage
+    if (!limitExceeded && sessionCapMinutes > 0) {
+      val cooldownLeft = StillnessUsageTracker.getSessionCooldownRemainingMinutes(sessionBucket, nowMs)
+      if (cooldownLeft > 0) {
+        limitExceeded = true
+        shieldSubtitle = "Session breather · ${cooldownLeft}m cooldown remaining"
+      } else {
+        val sittingMins = StillnessUsageTracker.recordSittingHeartbeat(sessionBucket, nowMs)
+        if (sittingMins >= sessionCapMinutes) {
+          StillnessUsageTracker.startSessionCooldown(sessionBucket, sessionCooldownMinutes)
+          limitExceeded = true
+          shieldSubtitle = "${sessionCapMinutes}m sitting cap reached · Take a ${sessionCooldownMinutes}m breather"
+        }
+      }
     }
-    if (!StillnessUsageTracker.canTriggerNow(fgPackage, cooldownMs)) return
-    StillnessUsageTracker.markTriggered(fgPackage)
 
-    val (quoteText, swapIdea) = pickQuoteAndSwap(config)
-    triggerIntervention(effectiveDifficulty, fgPackage, appName, quoteText, swapIdea)
+    if (limitExceeded) {
+      val cooldownMs = when (effectiveDifficulty) {
+        "easy" -> 5 * 60_000L
+        "medium" -> 15_000L
+        else -> 4_000L
+      }
+      if (!StillnessUsageTracker.canTriggerNow(fgPackage, cooldownMs, nowMs)) return
+      StillnessUsageTracker.markTriggered(fgPackage, nowMs)
+
+      val (quoteText, swapIdea) = pickQuoteAndSwap(config)
+      triggerIntervention(
+        difficulty = effectiveDifficulty,
+        targetPackage = fgPackage,
+        appName = appName,
+        quote = quoteText,
+        swapIdea = swapIdea,
+        mode = "limit",
+        subtitleOverride = shieldSubtitle
+      )
+      return
+    }
+
+    // 4. Optional Mindful 5-Second Launch Pause (before unconscious scrolling begins)
+    if (mindfulLaunchPause && !StillnessUsageTracker.hasMindfulPass(fgPackage, nowMs)) {
+      if (!StillnessUsageTracker.canTriggerNow(fgPackage, 12_000L, nowMs)) return
+      StillnessUsageTracker.markTriggered(fgPackage, nowMs)
+      val (quoteText, swapIdea) = pickQuoteAndSwap(config)
+      triggerIntervention(
+        difficulty = "medium",
+        targetPackage = fgPackage,
+        appName = appName,
+        quote = quoteText,
+        swapIdea = swapIdea,
+        mode = "launch_pause",
+        subtitleOverride = "Are you opening $appName on purpose?"
+      )
+    }
   }
 
   private fun findActiveScheduleDifficulty(config: JSONObject, categoryId: String?): String? {
@@ -335,9 +411,11 @@ class StillnessMonitorService : Service() {
     targetPackage: String,
     appName: String,
     quote: String,
-    swapIdea: String
+    swapIdea: String,
+    mode: String = "limit",
+    subtitleOverride: String? = null
   ) {
-    if (difficulty == "easy" || !Settings.canDrawOverlays(this)) {
+    if ((difficulty == "easy" && mode == "limit") || !Settings.canDrawOverlays(this)) {
       postGentleReminderNotification(this, appName, quote, swapIdea)
       return
     }
@@ -349,6 +427,10 @@ class StillnessMonitorService : Service() {
       putExtra(StillnessShieldActivity.EXTRA_PACKAGE_NAME, targetPackage)
       putExtra(StillnessShieldActivity.EXTRA_QUOTE, quote)
       putExtra(StillnessShieldActivity.EXTRA_SWAP, swapIdea)
+      putExtra(StillnessShieldActivity.EXTRA_MODE, mode)
+      if (subtitleOverride != null) {
+        putExtra(StillnessShieldActivity.EXTRA_SUBTITLE, subtitleOverride)
+      }
       putExtra(StillnessShieldActivity.EXTRA_IS_PREVIEW, false)
     }
     startActivity(intent)
