@@ -10,23 +10,14 @@ import {
   View,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import {
-  Clock,
-  Lock,
-  Minus,
-  Plus,
-  Shield,
-  SlidersHorizontal,
-  Sun,
-  TrendingDown,
-  X,
-} from 'lucide-react-native';
+import { Minus, Plus, Trash2, X } from 'lucide-react-native';
 import Svg, { Circle, Line, Rect } from 'react-native-svg';
 
 import { AppIconAvatar } from '@/components/cozy/AppIconAvatar';
+import { CozyButton } from '@/components/cozy/CozyPrimitives';
 import { useStillness } from '@/context/StillnessContext';
 import { getTodayDateKey } from '@/db/database';
-import { computeCategoryWeekMinutes, computePeakWindow } from '@/services/insights';
+import { computeCategoryWeekMinutes } from '@/services/insights';
 import {
   CategoryUsageSummary,
   formatDurationCompact,
@@ -34,14 +25,11 @@ import {
 } from '@/services/ruleEngine';
 import { useCozyTheme } from '@/theme/ThemeProvider';
 import { Radii, Spacing } from '@/theme/tokens';
-import { DifficultyLevel } from '@/types/stillness';
 
-const QUICK_BUDGET_PRESETS = [15, 30, 45, 60, 90];
-const SESSION_CAP_OPTIONS: (number | null)[] = [null, 5, 10, 15, 20, 30];
-const COOLDOWN_OPTIONS = [10, 15, 30];
+const QUICK_LIMITS = [15, 30, 45, 60, 90];
 const DAY_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
-interface RhythmBar {
+interface DayBar {
   key: string;
   label: string;
   minutes: number;
@@ -51,25 +39,21 @@ interface RhythmBar {
 export function CategoryDetailModal({
   categoryId,
   onClose,
-  onManageApps,
+  onAddApps,
 }: {
   categoryId: string | null;
   onClose: () => void;
-  onManageApps: () => void;
+  onAddApps: (catId: string) => void;
 }) {
   const { palette } = useCozyTheme();
   const {
-    isPro,
     preferences,
     categorySummaries,
     appIconsByPackage,
     weeklyUsage,
-    dailyStats,
-    totalTrackedMinutesToday,
     hardModeLocked,
     saveCategory,
-    saveAppRule,
-    openPaywall,
+    removeAppRule,
   } = useStillness();
 
   const summary: CategoryUsageSummary | undefined = useMemo(
@@ -77,30 +61,19 @@ export function CategoryDetailModal({
     [categorySummaries, categoryId]
   );
 
-  // Build real 7-day per-category rhythm series directly from Android's UsageStatsManager
-  const { weekBars, weeklyAverageMinutes, categoryPeak } = useMemo(() => {
-    if (!summary) {
-      return { weekBars: [] as RhythmBar[], weeklyAverageMinutes: 0, categoryPeak: null };
-    }
+  const { weekBars, weeklyAverage } = useMemo(() => {
+    if (!summary) return { weekBars: [] as DayBar[], weeklyAverage: 0 };
     const todayKey = getTodayDateKey();
     const catPackages = new Set(summary.apps.map((a) => a.rule.packageName));
-    const hasNativeWeekly = weeklyUsage.daily.length > 0 && catPackages.size > 0;
+    const nativeMap =
+      weeklyUsage.daily.length > 0 && catPackages.size > 0
+        ? computeCategoryWeekMinutes(weeklyUsage.daily, catPackages, todayKey, summary.usedMinutes)
+        : null;
 
-    const nativeDayMap = hasNativeWeekly
-      ? computeCategoryWeekMinutes(weeklyUsage.daily, catPackages, todayKey, summary.usedMinutes)
-      : null;
-
-    const statByDate = new Map(dailyStats.map((d) => [d.dateKey, d]));
-    const categoryShare =
-      totalTrackedMinutesToday > 0
-        ? summary.usedMinutes / totalTrackedMinutesToday
-        : 1 / Math.max(1, categorySummaries.length);
-
-    const bars: RhythmBar[] = [];
+    const bars: DayBar[] = [];
     const now = new Date();
-    let totalWeekMins = 0;
-    let activeDayCount = 0;
-
+    let sum = 0;
+    let count = 0;
     for (let offset = 6; offset >= 0; offset--) {
       const d = new Date(now);
       d.setDate(now.getDate() - offset);
@@ -108,130 +81,50 @@ export function CategoryDetailModal({
         d.getDate()
       ).padStart(2, '0')}`;
       const isToday = offset === 0;
-
-      let mins = 0;
-      if (nativeDayMap) {
-        mins = nativeDayMap.get(key) ?? 0;
-      } else if (isToday) {
-        mins = summary.usedMinutes;
-      } else {
-        const stored = statByDate.get(key);
-        mins = stored ? Math.round(stored.trackedMinutes * categoryShare) : 0;
-      }
-
+      const mins = nativeMap ? (nativeMap.get(key) ?? 0) : isToday ? summary.usedMinutes : 0;
       if (mins > 0 || isToday) {
-        totalWeekMins += mins;
-        activeDayCount += 1;
+        sum += mins;
+        count += 1;
       }
-
-      bars.push({
-        key,
-        label: DAY_LETTERS[d.getDay()],
-        minutes: mins,
-        isToday,
-      });
+      bars.push({ key, label: DAY_LETTERS[d.getDay()], minutes: mins, isToday });
     }
-
-    const avg = activeDayCount > 0 ? Math.round(totalWeekMins / activeDayCount) : 0;
-    const peak = computePeakWindow(weeklyUsage.hourly, catPackages);
-    return { weekBars: bars, weeklyAverageMinutes: avg, categoryPeak: peak };
-  }, [
-    summary,
-    weeklyUsage.daily,
-    weeklyUsage.hourly,
-    dailyStats,
-    totalTrackedMinutesToday,
-    categorySummaries.length,
-  ]);
+    return { weekBars: bars, weeklyAverage: count > 0 ? Math.round(sum / count) : 0 };
+  }, [summary, weeklyUsage.daily]);
 
   if (!summary) return null;
 
-  const { category, usedMinutes, limitMinutes, ratio, isExceeded, effectiveDifficulty, apps } =
-    summary;
-
-  const remainingMinutes = Math.max(0, limitMinutes - usedMinutes);
-  const overMinutes = Math.max(0, usedMinutes - limitMinutes);
-  const percentUsed = Math.round(ratio * 100);
-  const shareOfDay =
-    totalTrackedMinutesToday > 0
-      ? Math.round((usedMinutes / totalTrackedMinutesToday) * 100)
-      : 0;
-
+  const { category, usedMinutes, limitMinutes, ratio, isExceeded, apps } = summary;
+  const remaining = Math.max(0, limitMinutes - usedMinutes);
+  const over = Math.max(0, usedMinutes - limitMinutes);
   const ringColor = isExceeded ? palette.danger : category.color;
 
-  // SVG Donut geometry
-  const ringSize = 184;
-  const strokeWidth = 14;
+  // Donut Ring geometry
+  const ringSize = 168;
+  const strokeWidth = 13;
   const radius = (ringSize - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
-  const clampedProgress = Math.max(0, Math.min(1, ratio));
-  const strokeDashoffset = circumference * (1 - clampedProgress);
+  const strokeDashoffset = circumference * (1 - Math.max(0, Math.min(1, ratio)));
 
-  // SVG 7-day chart geometry
-  const chartWidth = 290;
-  const chartHeight = 112;
-  const maxMinutes = Math.max(limitMinutes * 1.2, ...weekBars.map((b) => b.minutes), 30);
-  const limitY = chartHeight - (limitMinutes / maxMinutes) * (chartHeight - 16) - 8;
+  // 7-day chart geometry
+  const chartWidth = 280;
+  const chartHeight = 96;
+  const maxMins = Math.max(limitMinutes * 1.15, ...weekBars.map((b) => b.minutes), 30);
+  const limitY = chartHeight - (limitMinutes / maxMins) * (chartHeight - 14) - 6;
 
   const lockRemaining = getHardModeLockRemainingMinutes(preferences);
-
-  const guardEditLock = (): boolean => {
+  const guardLock = () => {
     if (hardModeLocked) {
-      Alert.alert(
-        'Commitment Lock Active',
-        `Hard Mode edit cooldown has ${lockRemaining} min remaining. You set this boundary to protect your focus.`
-      );
+      Alert.alert('Locked', `Hard Mode edit lock has ${lockRemaining}m remaining.`);
       return true;
     }
     return false;
   };
 
-  const handleSetBudget = async (nextMinutes: number) => {
-    const safe = Math.max(5, Math.min(360, nextMinutes));
-    if (safe > category.dailyLimitMinutes && guardEditLock()) return;
+  const setLimit = async (next: number) => {
+    const safe = Math.max(5, Math.min(300, next));
+    if (safe > category.dailyLimitMinutes && guardLock()) return;
     void Haptics.selectionAsync();
     await saveCategory({ ...category, dailyLimitMinutes: safe });
-  };
-
-  const handleSetPace = async (nextPace: DifficultyLevel | null) => {
-    if (nextPace === 'hard' && !isPro) {
-      openPaywall('Per-category Hard Mode is included in Stillness Pro.');
-      return;
-    }
-    if (guardEditLock()) return;
-    void Haptics.selectionAsync();
-    await saveCategory({ ...category, difficultyOverride: nextPace });
-  };
-
-  const handleToggleEnabled = async (enabled: boolean) => {
-    if (!enabled && guardEditLock()) return;
-    await saveCategory({ ...category, enabled });
-  };
-
-  const handleSetSessionCap = async (minutes: number | null) => {
-    if (minutes === null && category.sessionCapMinutes !== null && guardEditLock()) return;
-    if (
-      minutes !== null &&
-      category.sessionCapMinutes !== null &&
-      minutes > category.sessionCapMinutes &&
-      guardEditLock()
-    ) {
-      return;
-    }
-    void Haptics.selectionAsync();
-    await saveCategory({ ...category, sessionCapMinutes: minutes });
-  };
-
-  const handleSetSessionCooldown = async (minutes: number) => {
-    if (minutes < category.sessionCooldownMinutes && guardEditLock()) return;
-    void Haptics.selectionAsync();
-    await saveCategory({ ...category, sessionCooldownMinutes: minutes });
-  };
-
-  const handleToggleLaunchPause = async (enabled: boolean) => {
-    if (!enabled && guardEditLock()) return;
-    void Haptics.selectionAsync();
-    await saveCategory({ ...category, mindfulLaunchPause: enabled });
   };
 
   return (
@@ -242,16 +135,10 @@ export function CategoryDetailModal({
       onRequestClose={onClose}
     >
       <View style={[styles.root, { backgroundColor: palette.background }]}>
-        {/* Top Bar */}
         <View style={styles.topBar}>
-          <View style={styles.titleCluster}>
-            <View style={[styles.dotLg, { backgroundColor: category.color }]} />
-            <View>
-              <Text style={[styles.sheetTitle, { color: palette.text }]}>{category.name}</Text>
-              <Text style={[styles.sheetSub, { color: palette.textMuted }]}>
-                Today’s rhythm & budget controls
-              </Text>
-            </View>
+          <View style={styles.titleRow}>
+            <View style={[styles.dot, { backgroundColor: category.color }]} />
+            <Text style={[styles.sheetTitle, { color: palette.text }]}>{category.name}</Text>
           </View>
           <Pressable
             onPress={onClose}
@@ -261,21 +148,16 @@ export function CategoryDetailModal({
           </Pressable>
         </View>
 
-        <ScrollView
-          contentContainerStyle={styles.scrollBody}
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Hero Circular Budget Ring */}
+        <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
+          {/* Donut + 7-Day Chart in One Clean Visual Card */}
           <View
             style={[
               styles.card,
-              styles.heroCard,
-              { backgroundColor: palette.surfaceElevated, borderColor: palette.border },
+              { backgroundColor: palette.surfaceElevated, borderColor: palette.border, gap: 18 },
             ]}
           >
             <View style={styles.donutWrap}>
               <Svg width={ringSize} height={ringSize}>
-                {/* Soft Background Track */}
                 <Circle
                   cx={ringSize / 2}
                   cy={ringSize / 2}
@@ -284,7 +166,6 @@ export function CategoryDetailModal({
                   strokeWidth={strokeWidth}
                   fill="none"
                 />
-                {/* Active Fill Arc */}
                 <Circle
                   cx={ringSize / 2}
                   cy={ringSize / 2}
@@ -300,66 +181,167 @@ export function CategoryDetailModal({
                 />
               </Svg>
               <View style={styles.donutCenter}>
-                <Text
-                  style={[
-                    styles.donutBig,
-                    { color: isExceeded ? palette.danger : palette.text },
-                  ]}
-                >
-                  {isExceeded
-                    ? `+${formatDurationCompact(overMinutes)}`
-                    : formatDurationCompact(remainingMinutes)}
+                <Text style={[styles.bigNum, { color: isExceeded ? palette.danger : palette.text }]}>
+                  {isExceeded ? `+${formatDurationCompact(over)}` : formatDurationCompact(remaining)}
                 </Text>
-                <Text style={[styles.donutCaption, { color: palette.textMuted }]}>
-                  {isExceeded ? 'over daily budget' : 'left today'}
+                <Text style={[styles.caption, { color: palette.textMuted }]}>
+                  {isExceeded ? 'over limit' : 'left today'}
                 </Text>
-                <View
-                  style={[
-                    styles.percentPill,
-                    {
-                      backgroundColor: isExceeded ? palette.dangerSoft : palette.primarySoft,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.percentText,
-                      { color: isExceeded ? palette.danger : palette.primary },
-                    ]}
-                  >
-                    {percentUsed}% of {formatDurationCompact(limitMinutes)}
-                  </Text>
-                </View>
+                <Text style={[styles.subCaption, { color: palette.textSecondary }]}>
+                  {formatDurationCompact(usedMinutes)} / {formatDurationCompact(limitMinutes)}
+                </Text>
               </View>
             </View>
 
-            {/* 3 Cozy KPI Tiles */}
-            <View style={styles.kpiRow}>
-              <View style={[styles.kpiTile, { backgroundColor: palette.surfaceSubtle }]}>
-                <Clock size={14} color={category.color} />
-                <Text style={[styles.kpiValue, { color: palette.text }]}>
-                  {formatDurationCompact(usedMinutes)}
+            {/* Compact 7-Day Bars */}
+            <View style={{ alignItems: 'center', gap: 4 }}>
+              <View style={[styles.rowSpread, { width: chartWidth }]}>
+                <Text style={[styles.miniTitle, { color: palette.textMuted }]}>Last 7 days</Text>
+                <Text style={[styles.miniTitle, { color: palette.textMuted }]}>
+                  Avg {formatDurationCompact(weeklyAverage)}/day
                 </Text>
-                <Text style={[styles.kpiLabel, { color: palette.textMuted }]}>Used today</Text>
               </View>
-
-              <View style={[styles.kpiTile, { backgroundColor: palette.surfaceSubtle }]}>
-                <TrendingDown size={14} color={palette.primary} />
-                <Text style={[styles.kpiValue, { color: palette.text }]}>{shareOfDay}%</Text>
-                <Text style={[styles.kpiLabel, { color: palette.textMuted }]}>Of tracked</Text>
-              </View>
-
-              <View style={[styles.kpiTile, { backgroundColor: palette.surfaceSubtle }]}>
-                <Shield size={14} color={palette.accent} />
-                <Text style={[styles.kpiValue, { color: palette.text }]}>
-                  {effectiveDifficulty.charAt(0).toUpperCase() + effectiveDifficulty.slice(1)}
-                </Text>
-                <Text style={[styles.kpiLabel, { color: palette.textMuted }]}>Active pace</Text>
+              <Svg width={chartWidth} height={chartHeight}>
+                <Line
+                  x1={0}
+                  y1={limitY}
+                  x2={chartWidth}
+                  y2={limitY}
+                  stroke={palette.accent}
+                  strokeWidth={1.2}
+                  strokeDasharray="4 4"
+                  opacity={0.7}
+                />
+                {weekBars.map((bar, idx) => {
+                  const slotW = chartWidth / 7;
+                  const barW = 20;
+                  const x = idx * slotW + (slotW - barW) / 2;
+                  const h = Math.max(
+                    bar.minutes > 0 ? 8 : 4,
+                    (bar.minutes / maxMins) * (chartHeight - 14)
+                  );
+                  const y = chartHeight - h - 3;
+                  const fill = bar.isToday
+                    ? bar.minutes > limitMinutes
+                      ? palette.danger
+                      : category.color
+                    : bar.minutes > 0
+                      ? palette.border
+                      : palette.surfaceSubtle;
+                  return (
+                    <Rect key={bar.key} x={x} y={y} width={barW} height={h} rx={7} fill={fill} />
+                  );
+                })}
+              </Svg>
+              <View style={[styles.daysRow, { width: chartWidth }]}>
+                {weekBars.map((b) => (
+                  <Text
+                    key={b.key}
+                    style={[
+                      styles.dayLabel,
+                      {
+                        color: b.isToday ? palette.text : palette.textMuted,
+                        fontWeight: b.isToday ? '700' : '500',
+                      },
+                    ]}
+                  >
+                    {b.isToday ? 'Now' : b.label}
+                  </Text>
+                ))}
               </View>
             </View>
           </View>
 
-          {/* 7-Day Calm Rhythm Chart */}
+          {/* Daily Limit Editor */}
+          <View
+            style={[
+              styles.card,
+              { backgroundColor: palette.surface, borderColor: palette.border, gap: 14 },
+            ]}
+          >
+            <View style={styles.rowBetween}>
+              <Text style={[styles.sectionTitle, { color: palette.text }]}>Daily Limit</Text>
+              <Switch
+                value={category.enabled}
+                trackColor={{ false: palette.border, true: palette.primary }}
+                thumbColor={palette.surfaceElevated}
+                onValueChange={(v) => {
+                  if (!v && guardLock()) return;
+                  void saveCategory({ ...category, enabled: v });
+                }}
+              />
+            </View>
+
+            <View
+              style={[
+                styles.stepper,
+                { backgroundColor: palette.surfaceSubtle, borderColor: palette.border },
+              ]}
+            >
+              <Pressable
+                onPress={() => void setLimit(category.dailyLimitMinutes - 5)}
+                style={[styles.circleBtn, { backgroundColor: palette.surfaceElevated }]}
+              >
+                <Minus size={18} color={palette.text} />
+              </Pressable>
+              <Text style={[styles.stepperVal, { color: palette.text }]}>
+                {formatDurationCompact(category.dailyLimitMinutes)} / day
+              </Text>
+              <Pressable
+                onPress={() => void setLimit(category.dailyLimitMinutes + 5)}
+                style={[styles.circleBtn, { backgroundColor: palette.surfaceElevated }]}
+              >
+                <Plus size={18} color={palette.text} />
+              </Pressable>
+            </View>
+
+            <View style={styles.presetRow}>
+              {QUICK_LIMITS.map((m) => {
+                const active = category.dailyLimitMinutes === m;
+                return (
+                  <Pressable
+                    key={m}
+                    onPress={() => void setLimit(m)}
+                    style={[
+                      styles.presetChip,
+                      { backgroundColor: active ? category.color : palette.surfaceSubtle },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: '700',
+                        color: active ? '#FCF9F4' : palette.textSecondary,
+                      }}
+                    >
+                      {formatDurationCompact(m)}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <View style={[styles.divider, { backgroundColor: palette.border }]} />
+            <View style={styles.rowBetween}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.appName, { color: palette.text }]}>5s Mindful Pause</Text>
+                <Text style={[styles.caption, { color: palette.textMuted }]}>
+                  Brief breath before opening these apps
+                </Text>
+              </View>
+              <Switch
+                value={category.mindfulLaunchPause}
+                trackColor={{ false: palette.border, true: palette.primary }}
+                thumbColor={palette.surfaceElevated}
+                onValueChange={(v) => {
+                  if (!v && guardLock()) return;
+                  void saveCategory({ ...category, mindfulLaunchPause: v });
+                }}
+              />
+            </View>
+          </View>
+
+          {/* Apps in This Category */}
           <View
             style={[
               styles.card,
@@ -367,451 +349,47 @@ export function CategoryDetailModal({
             ]}
           >
             <View style={styles.rowBetween}>
-              <View>
-                <Text style={[styles.sectionTitle, { color: palette.text }]}>7-Day Rhythm</Text>
-                <Text style={[styles.sectionSub, { color: palette.textMuted }]}>
-                  Avg {formatDurationCompact(weeklyAverageMinutes)}/day · dashed line ={' '}
-                  {formatDurationCompact(limitMinutes)} limit
-                </Text>
-              </View>
-            </View>
-
-            <View style={styles.chartWrap}>
-              <View style={[styles.chartValuesRow, { width: chartWidth }]}>
-                {weekBars.map((bar) => (
-                  <View key={`val-${bar.key}`} style={styles.chartLabelCol}>
-                    <Text
-                      style={[
-                        styles.chartValText,
-                        { color: bar.isToday ? category.color : palette.textMuted },
-                      ]}
-                    >
-                      {bar.minutes > 0 ? `${bar.minutes}m` : '–'}
-                    </Text>
-                  </View>
-                ))}
-              </View>
-
-              <Svg width={chartWidth} height={chartHeight}>
-                {/* Budget Threshold Line */}
-                <Line
-                  x1={0}
-                  y1={limitY}
-                  x2={chartWidth}
-                  y2={limitY}
-                  stroke={palette.accent}
-                  strokeWidth={1.5}
-                  strokeDasharray="4 4"
-                  opacity={0.75}
-                />
-
-                {/* 7 Rounded Vertical Pill Bars */}
-                {weekBars.map((bar, idx) => {
-                  const slotW = chartWidth / 7;
-                  const barW = 22;
-                  const x = idx * slotW + (slotW - barW) / 2;
-                  const rawH = (bar.minutes / maxMinutes) * (chartHeight - 16);
-                  const barH = Math.max(bar.minutes > 0 ? 10 : 5, rawH);
-                  const y = chartHeight - barH - 4;
-                  const over = bar.minutes > limitMinutes;
-                  const fill = bar.isToday
-                    ? over
-                      ? palette.danger
-                      : category.color
-                    : bar.minutes > 0
-                      ? palette.border
-                      : palette.surfaceSubtle;
-
-                  return (
-                    <Rect
-                      key={bar.key}
-                      x={x}
-                      y={y}
-                      width={barW}
-                      height={barH}
-                      rx={8}
-                      ry={8}
-                      fill={fill}
-                    />
-                  );
-                })}
-              </Svg>
-
-              <View style={[styles.chartLabelsRow, { width: chartWidth }]}>
-                {weekBars.map((bar) => (
-                  <View key={bar.key} style={styles.chartLabelCol}>
-                    <Text
-                      style={[
-                        styles.chartDayText,
-                        {
-                          color: bar.isToday ? palette.text : palette.textMuted,
-                          fontWeight: bar.isToday ? '700' : '500',
-                        },
-                      ]}
-                    >
-                      {bar.isToday ? 'Today' : bar.label}
-                    </Text>
-                  </View>
-                ))}
-              </View>
-            </View>
-
-            {categoryPeak ? (
-              <View style={[styles.peakPill, { backgroundColor: palette.accentSoft }]}>
-                <Sun size={15} color={palette.accent} />
-                <Text style={[styles.peakText, { color: palette.accent }]}>
-                  Peak window for {category.name}: {categoryPeak.label}
-                </Text>
-              </View>
-            ) : null}
-          </View>
-
-          {/* Edit Usage Budget & Pace */}
-          <View
-            style={[
-              styles.card,
-              { backgroundColor: palette.surface, borderColor: palette.border, gap: 16 },
-            ]}
-          >
-            <View style={styles.rowBetween}>
-              <View>
-                <Text style={[styles.sectionTitle, { color: palette.text }]}>
-                  Adjust Daily Limit
-                </Text>
-                <Text style={[styles.sectionSub, { color: palette.textMuted }]}>
-                  Changes sync instantly to the background guard
-                </Text>
-              </View>
-              <Switch
-                value={category.enabled}
-                trackColor={{ false: palette.border, true: palette.primary }}
-                thumbColor={palette.surfaceElevated}
-                onValueChange={(v) => void handleToggleEnabled(v)}
-              />
-            </View>
-
-            {/* Big Cozy Stepper */}
-            <View
-              style={[
-                styles.stepperBar,
-                { backgroundColor: palette.surfaceSubtle, borderColor: palette.border },
-              ]}
-            >
-              <Pressable
-                onPress={() => void handleSetBudget(category.dailyLimitMinutes - 5)}
-                style={[styles.circleBtn, { backgroundColor: palette.surfaceElevated }]}
-              >
-                <Minus size={18} color={palette.text} />
-              </Pressable>
-              <View style={{ alignItems: 'center' }}>
-                <Text style={[styles.stepperBig, { color: palette.text }]}>
-                  {formatDurationCompact(category.dailyLimitMinutes)}
-                </Text>
-                <Text style={[styles.stepperSub, { color: palette.textMuted }]}>per day</Text>
-              </View>
-              <Pressable
-                onPress={() => void handleSetBudget(category.dailyLimitMinutes + 5)}
-                style={[styles.circleBtn, { backgroundColor: palette.surfaceElevated }]}
-              >
-                <Plus size={18} color={palette.text} />
-              </Pressable>
-            </View>
-
-            {/* Quick Preset Chips */}
-            <View style={styles.presetsRow}>
-              {QUICK_BUDGET_PRESETS.map((mins) => {
-                const selected = category.dailyLimitMinutes === mins;
-                return (
-                  <Pressable
-                    key={mins}
-                    onPress={() => void handleSetBudget(mins)}
-                    style={[
-                      styles.presetChip,
-                      {
-                        backgroundColor: selected ? category.color : palette.surfaceSubtle,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.presetText,
-                        { color: selected ? '#FCF9F4' : palette.textSecondary },
-                      ]}
-                    >
-                      {formatDurationCompact(mins)}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            {/* Per-Category Difficulty Pace */}
-            <View style={{ gap: 8 }}>
-              <Text style={[styles.labelSmall, { color: palette.textMuted }]}>
-                Category Pace Override
-              </Text>
-              <View style={styles.paceRow}>
-                {(
-                  [
-                    { id: null, label: 'Auto' },
-                    { id: 'easy', label: 'Easy' },
-                    { id: 'medium', label: 'Medium' },
-                    { id: 'hard', label: 'Hard' },
-                  ] as { id: DifficultyLevel | null; label: string }[]
-                ).map((opt) => {
-                  const selected = category.difficultyOverride === opt.id;
-                  const lockedPro = opt.id === 'hard' && !isPro;
-                  return (
-                    <Pressable
-                      key={opt.label}
-                      onPress={() => void handleSetPace(opt.id)}
-                      style={[
-                        styles.paceBtn,
-                        {
-                          backgroundColor: selected ? palette.primary : palette.surfaceSubtle,
-                        },
-                      ]}
-                    >
-                      <View style={styles.paceInner}>
-                        {lockedPro ? (
-                          <Lock
-                            size={11}
-                            color={selected ? palette.primaryText : palette.textMuted}
-                          />
-                        ) : null}
-                        <Text
-                          style={[
-                            styles.paceText,
-                            { color: selected ? palette.primaryText : palette.text },
-                          ]}
-                        >
-                          {opt.label}
-                        </Text>
-                      </View>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-          </View>
-
-          {/* Anti-Binge Session Cap & Mindful Launch Pause */}
-          <View
-            style={[
-              styles.card,
-              { backgroundColor: palette.surface, borderColor: palette.border, gap: 14 },
-            ]}
-          >
-            <View>
-              <Text style={[styles.sectionTitle, { color: palette.text }]}>
-                Anti-Doomscroll Friction
-              </Text>
-              <Text style={[styles.sectionSub, { color: palette.textMuted }]}>
-                Break mindless loops before your whole budget disappears
-              </Text>
-            </View>
-
-            {/* Session Cap */}
-            <View style={{ gap: 8 }}>
-              <Text style={[styles.labelSmall, { color: palette.textMuted }]}>
-                Max Continuous Sitting (Session Cap)
-              </Text>
-              <View style={styles.presetsRow}>
-                {SESSION_CAP_OPTIONS.map((mins) => {
-                  const selected = category.sessionCapMinutes === mins;
-                  return (
-                    <Pressable
-                      key={mins === null ? 'off' : String(mins)}
-                      onPress={() => void handleSetSessionCap(mins)}
-                      style={[
-                        styles.presetChip,
-                        {
-                          backgroundColor: selected ? palette.primary : palette.surfaceSubtle,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.presetText,
-                          { color: selected ? palette.primaryText : palette.textSecondary },
-                        ]}
-                      >
-                        {mins === null ? 'Off' : `${mins}m`}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-
-            {/* Cooldown Breather when Session Cap is enabled */}
-            {category.sessionCapMinutes !== null ? (
-              <View style={styles.rowBetween}>
-                <Text style={[styles.labelSmall, { color: palette.textMuted }]}>
-                  Breather cooldown
-                </Text>
-                <View style={{ flexDirection: 'row', gap: 6 }}>
-                  {COOLDOWN_OPTIONS.map((mins) => {
-                    const selected = category.sessionCooldownMinutes === mins;
-                    return (
-                      <Pressable
-                        key={mins}
-                        onPress={() => void handleSetSessionCooldown(mins)}
-                        style={[
-                          styles.cooldownChip,
-                          {
-                            backgroundColor: selected ? palette.accent : palette.surfaceSubtle,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.presetText,
-                            { color: selected ? '#FCF9F4' : palette.textSecondary },
-                          ]}
-                        >
-                          {mins}m
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </View>
-            ) : null}
-
-            {/* Mindful Launch Pause Switch */}
-            <View style={[styles.dividerLine, { backgroundColor: palette.border }]} />
-            <View style={styles.rowBetween}>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.appName, { color: palette.text }]}>
-                  Mindful 5s Launch Pause
-                </Text>
-                <Text style={[styles.appMeta, { color: palette.textMuted }]}>
-                  Ask “is this intentional?” for 5 seconds when opening apps here
-                </Text>
-              </View>
-              <Switch
-                value={category.mindfulLaunchPause}
-                trackColor={{ false: palette.border, true: palette.primary }}
-                thumbColor={palette.surfaceElevated}
-                onValueChange={(v) => void handleToggleLaunchPause(v)}
-              />
-            </View>
-          </View>
-
-          {/* App Breakdown Inside Category */}
-          <View
-            style={[
-              styles.card,
-              { backgroundColor: palette.surface, borderColor: palette.border, gap: 14 },
-            ]}
-          >
-            <View style={styles.rowBetween}>
-              <View>
-                <Text style={[styles.sectionTitle, { color: palette.text }]}>Apps in Category</Text>
-                <Text style={[styles.sectionSub, { color: palette.textMuted }]}>
-                  {apps.length === 0
-                    ? 'Assign apps to start tracking'
-                    : 'Tap +/- to set an individual app cap'}
-                </Text>
-              </View>
-              <Pressable
+              <Text style={[styles.sectionTitle, { color: palette.text }]}>Blocked Apps</Text>
+              <CozyButton
+                label="Add"
+                compact
+                icon={<Plus size={14} color={palette.primaryText} />}
                 onPress={() => {
                   onClose();
-                  onManageApps();
+                  onAddApps(category.id);
                 }}
-                style={[styles.manageChip, { backgroundColor: palette.primarySoft }]}
-              >
-                <SlidersHorizontal size={13} color={palette.primary} />
-                <Text style={[styles.manageText, { color: palette.primary }]}>Manage</Text>
-              </Pressable>
+              />
             </View>
 
             {apps.length === 0 ? (
-              <Text style={[styles.emptyCopy, { color: palette.textMuted }]}>
-                No apps assigned to {category.name} yet. Tap “Manage” to pick apps from your phone.
+              <Text style={[styles.caption, { color: palette.textMuted }]}>
+                No apps here yet. Tap Add to pick apps to limit.
               </Text>
             ) : (
-              <View style={{ gap: 14 }}>
-                {apps.map(({ rule, usedMinutes: appMins, isExceeded: appOver }) => {
-                  const share =
-                    usedMinutes > 0
-                      ? Math.max(0.06, Math.min(1, appMins / usedMinutes))
-                      : 0.05;
-                  return (
-                    <View key={rule.id} style={{ gap: 8 }}>
-                      <View style={styles.rowBetween}>
-                        <View style={styles.appIdentity}>
-                          <AppIconAvatar
-                            appName={rule.appName}
-                            iconUri={appIconsByPackage[rule.packageName]}
-                            size={34}
-                            accentColor={category.color}
-                          />
-                          <View style={{ flex: 1 }}>
-                            <Text style={[styles.appName, { color: palette.text }]}>
-                              {rule.appName}
-                            </Text>
-                            <Text style={[styles.appMeta, { color: palette.textMuted }]}>
-                              {formatDurationCompact(appMins)} today
-                              {rule.dailyLimitMinutes
-                                ? ` · Cap: ${formatDurationCompact(rule.dailyLimitMinutes)}`
-                                : ' · Shared pool'}
-                            </Text>
-                          </View>
-                        </View>
-
-                        <View style={styles.miniStepper}>
-                          <Pressable
-                            onPress={() => {
-                              const next =
-                                rule.dailyLimitMinutes === null
-                                  ? null
-                                  : rule.dailyLimitMinutes <= 10
-                                    ? null
-                                    : rule.dailyLimitMinutes - 5;
-                              void Haptics.selectionAsync();
-                              void saveAppRule({ ...rule, dailyLimitMinutes: next });
-                            }}
-                            style={[styles.miniBtn, { backgroundColor: palette.surfaceSubtle }]}
-                          >
-                            <Minus size={13} color={palette.text} />
-                          </Pressable>
-                          <Text style={[styles.miniCap, { color: palette.text }]}>
-                            {rule.dailyLimitMinutes ? `${rule.dailyLimitMinutes}m` : 'Pool'}
-                          </Text>
-                          <Pressable
-                            onPress={() => {
-                              if (guardEditLock()) return;
-                              const next =
-                                rule.dailyLimitMinutes === null ? 15 : rule.dailyLimitMinutes + 5;
-                              void Haptics.selectionAsync();
-                              void saveAppRule({ ...rule, dailyLimitMinutes: next });
-                            }}
-                            style={[styles.miniBtn, { backgroundColor: palette.surfaceSubtle }]}
-                          >
-                            <Plus size={13} color={palette.text} />
-                          </Pressable>
-                        </View>
-                      </View>
-
-                      <View
-                        style={[styles.appTrack, { backgroundColor: palette.surfaceSubtle }]}
-                      >
-                        <View
-                          style={[
-                            styles.appFill,
-                            {
-                              width: `${Math.round(share * 100)}%`,
-                              backgroundColor: appOver ? palette.danger : category.color,
-                            },
-                          ]}
-                        />
-                      </View>
-                    </View>
-                  );
-                })}
-              </View>
+              apps.map(({ rule, usedMinutes: appMins }) => (
+                <View key={rule.id} style={styles.appItem}>
+                  <AppIconAvatar
+                    appName={rule.appName}
+                    iconUri={appIconsByPackage[rule.packageName]}
+                    size={34}
+                    accentColor={category.color}
+                  />
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.appName, { color: palette.text }]}>{rule.appName}</Text>
+                    <Text style={[styles.caption, { color: palette.textMuted }]}>
+                      {formatDurationCompact(appMins)} used today
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={() => {
+                      if (guardLock()) return;
+                      void removeAppRule(rule.id);
+                    }}
+                  >
+                    <Trash2 size={16} color={palette.textMuted} />
+                  </Pressable>
+                </View>
+              ))
             )}
           </View>
         </ScrollView>
@@ -832,46 +410,37 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.lg,
     paddingBottom: Spacing.md,
   },
-  titleCluster: {
+  titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    flex: 1,
+    gap: 10,
   },
-  dotLg: {
-    width: 14,
-    height: 14,
-    borderRadius: 7,
+  dot: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
   },
   sheetTitle: {
     fontSize: 22,
     fontWeight: '700',
     letterSpacing: -0.4,
   },
-  sheetSub: {
-    fontSize: 12,
-    marginTop: 1,
-  },
   closeBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  scrollBody: {
+  body: {
     paddingHorizontal: Spacing.lg,
-    paddingBottom: 48,
+    paddingBottom: 40,
     gap: Spacing.md,
   },
   card: {
     borderRadius: Radii.lg,
     borderWidth: 1,
     padding: Spacing.lg,
-  },
-  heroCard: {
-    alignItems: 'center',
-    gap: Spacing.lg,
   },
   donutWrap: {
     alignItems: 'center',
@@ -880,48 +449,37 @@ const styles = StyleSheet.create({
   donutCenter: {
     position: 'absolute',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 3,
+    gap: 2,
   },
-  donutBig: {
-    fontSize: 28,
+  bigNum: {
+    fontSize: 26,
     fontWeight: '700',
-    letterSpacing: -0.6,
+    letterSpacing: -0.5,
   },
-  donutCaption: {
+  caption: {
     fontSize: 12,
-    fontWeight: '500',
   },
-  percentPill: {
-    marginTop: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: Radii.pill,
+  subCaption: {
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 2,
   },
-  percentText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  kpiRow: {
+  rowSpread: {
     flexDirection: 'row',
-    gap: Spacing.sm,
-    width: '100%',
+    justifyContent: 'space-between',
   },
-  kpiTile: {
-    flex: 1,
-    borderRadius: Radii.md,
-    paddingVertical: 12,
-    paddingHorizontal: 8,
-    alignItems: 'center',
-    gap: 4,
-  },
-  kpiValue: {
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  kpiLabel: {
+  miniTitle: {
     fontSize: 11,
-    fontWeight: '500',
+    fontWeight: '600',
+  },
+  daysRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  dayLabel: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 11,
   },
   rowBetween: {
     flexDirection: 'row',
@@ -933,172 +491,46 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '700',
   },
-  sectionSub: {
-    fontSize: 12,
-    marginTop: 2,
-  },
-  chartWrap: {
-    alignItems: 'center',
-    gap: 6,
-    paddingTop: 4,
-  },
-  chartValuesRow: {
-    flexDirection: 'row',
-  },
-  chartValText: {
-    fontSize: 10,
-    fontWeight: '600',
-  },
-  chartLabelsRow: {
-    flexDirection: 'row',
-  },
-  chartLabelCol: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  chartDayText: {
-    fontSize: 11,
-  },
-  peakPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: Radii.md,
-  },
-  peakText: {
-    flex: 1,
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  stepperBar: {
+  stepper: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     borderRadius: Radii.lg,
     borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    padding: 10,
   },
   circleBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stepperBig: {
-    fontSize: 24,
+  stepperVal: {
+    fontSize: 18,
     fontWeight: '700',
-    letterSpacing: -0.5,
   },
-  stepperSub: {
-    fontSize: 11,
-    fontWeight: '500',
-  },
-  presetsRow: {
+  presetRow: {
     flexDirection: 'row',
     gap: 8,
   },
   presetChip: {
     flex: 1,
-    paddingVertical: 9,
+    paddingVertical: 8,
     borderRadius: Radii.pill,
     alignItems: 'center',
   },
-  presetText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  cooldownChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: Radii.pill,
-  },
-  dividerLine: {
+  divider: {
     height: 1,
     width: '100%',
   },
-  labelSmall: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  paceRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  paceBtn: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: Radii.md,
-    alignItems: 'center',
-  },
-  paceInner: {
+  appItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-  },
-  paceText: {
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  manageChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: Radii.pill,
-  },
-  manageText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  emptyCopy: {
-    fontSize: 13,
-    lineHeight: 19,
-  },
-  appIdentity: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    flex: 1,
+    gap: 12,
   },
   appName: {
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  appMeta: {
-    fontSize: 12,
-    marginTop: 1,
-  },
-  miniStepper: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  miniBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  miniCap: {
-    fontSize: 12,
-    fontWeight: '700',
-    minWidth: 36,
-    textAlign: 'center',
-  },
-  appTrack: {
-    height: 6,
-    width: '100%',
-    borderRadius: Radii.pill,
-    overflow: 'hidden',
-  },
-  appFill: {
-    height: 6,
-    borderRadius: Radii.pill,
+    fontSize: 15,
+    fontWeight: '600',
   },
 });

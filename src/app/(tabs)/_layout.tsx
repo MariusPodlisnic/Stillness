@@ -1,7 +1,7 @@
 import React from 'react';
 import { Platform } from 'react-native';
 import { Tabs } from 'expo-router';
-import { Settings, SlidersHorizontal, Sparkles, Sun } from 'lucide-react-native';
+import { Settings, Shield, Sparkles } from 'lucide-react-native';
 
 import { useCozyTheme } from '@/theme/ThemeProvider';
 
@@ -18,7 +18,7 @@ export default function TabsLayout() {
           backgroundColor: palette.tabBarBg,
           borderTopColor: palette.border,
           borderTopWidth: 1,
-          height: Platform.OS === 'ios' ? 84 : 66,
+          height: Platform.OS === 'ios' ? 84 : 64,
           paddingTop: 8,
           paddingBottom: Platform.OS === 'ios' ? 24 : 10,
         },
@@ -32,15 +32,8 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Today',
-          tabBarIcon: ({ color, size }) => <Sun size={size - 2} color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="limits"
-        options={{
-          title: 'Limits',
-          tabBarIcon: ({ color, size }) => <SlidersHorizontal size={size - 2} color={color} />,
+          title: 'Home',
+          tabBarIcon: ({ color, size }) => <Shield size={size - 2} color={color} />,
         }}
       />
       <Tabs.Screen

@@ -9,41 +9,33 @@ import {
   View,
 } from 'react-native';
 import {
-  BatteryCharging,
   CheckCircle2,
   Lock,
-  Minus,
-  Palette,
   Plus,
   ShieldCheck,
-  Smartphone,
   Sparkles,
   Trash2,
-  Wifi,
 } from 'lucide-react-native';
 
 import {
-  CozyBadge,
   CozyButton,
   CozyCard,
   CozyScreen,
   SectionHeader,
 } from '@/components/cozy/CozyPrimitives';
 import { useStillness } from '@/context/StillnessContext';
-import { AICoachService, CoachHealthResult } from '@/services/aiCoach';
-import { BillingAdapter } from '@/services/entitlements';
-import { formatDurationCompact } from '@/services/ruleEngine';
+import { formatMinutesToClock } from '@/services/ruleEngine';
 import { ScreenTimeBridge } from '@/services/screenTimeBridge';
 import { useCozyTheme } from '@/theme/ThemeProvider';
 import { PALETTES, Radii } from '@/theme/tokens';
 import { CozyThemeId, QuoteTone } from '@/types/stillness';
 
-const THEME_OPTIONS: { id: CozyThemeId; label: string; swatch: string; isPro: boolean }[] = [
-  { id: 'system', label: 'System Auto', swatch: '#8B8177', isPro: false },
-  { id: 'linen', label: 'Warm Linen', swatch: PALETTES.linen.background, isPro: false },
-  { id: 'hearth', label: 'Hearth Charcoal', swatch: PALETTES.hearth.background, isPro: false },
-  { id: 'sage', label: 'Sage Mist', swatch: PALETTES.sage.background, isPro: true },
-  { id: 'dusk', label: 'Amber Dusk', swatch: PALETTES.dusk.background, isPro: true },
+const THEMES: { id: CozyThemeId; label: string; swatch: string; isPro: boolean }[] = [
+  { id: 'system', label: 'Auto', swatch: '#8B8177', isPro: false },
+  { id: 'linen', label: 'Linen', swatch: PALETTES.linen.background, isPro: false },
+  { id: 'hearth', label: 'Charcoal', swatch: PALETTES.hearth.background, isPro: false },
+  { id: 'sage', label: 'Sage', swatch: PALETTES.sage.background, isPro: true },
+  { id: 'dusk', label: 'Dusk', swatch: PALETTES.dusk.background, isPro: true },
 ];
 
 const QUOTE_TONES: { id: QuoteTone; label: string }[] = [
@@ -59,259 +51,106 @@ export default function SettingsScreen() {
     isPro,
     preferences,
     permissions,
+    schedules,
     quotes,
-    swaps,
-    effectiveBaselineMinutes,
-    autoBaselineMinutes,
     updatePreferences,
+    saveSchedule,
     saveQuote,
     removeQuote,
-    saveSwap,
-    removeSwap,
     refreshSystemState,
     openPaywall,
     resetAllLocalData,
   } = useStillness();
 
-  const [customQuoteInput, setCustomQuoteInput] = useState('');
-  const [customSwapInput, setCustomSwapInput] = useState('');
-  const [workerUrlDraft, setWorkerUrlDraft] = useState(preferences.coachWorkerUrl);
-  const [testingWorker, setTestingWorker] = useState(false);
-  const [workerHealth, setWorkerHealth] = useState<CoachHealthResult | null>(null);
+  const [quoteDraft, setQuoteDraft] = useState('');
+  const [workerDraft, setWorkerDraft] = useState(preferences.coachWorkerUrl);
 
   const customQuotes = quotes.filter((q) => q.isCustom);
-  const customSwaps = swaps.filter((s) => s.isCustom);
-  const manufacturerLower = (permissions.deviceManufacturer ?? '').toLowerCase();
-  const isXiaomiFamily =
-    manufacturerLower.includes('xiaomi') ||
-    manufacturerLower.includes('poco') ||
-    manufacturerLower.includes('redmi');
+  const windDown = schedules[0];
 
-  const handleTestWorker = async () => {
-    setTestingWorker(true);
-    try {
-      await updatePreferences({ coachWorkerUrl: workerUrlDraft.trim() });
-      const res = await AICoachService.testConnection(workerUrlDraft.trim());
-      setWorkerHealth(res);
-    } finally {
-      setTestingWorker(false);
-    }
-  };
-
-  const handleRestorePurchases = async () => {
-    const res = await BillingAdapter.restorePurchases();
-    Alert.alert('Restore Purchases', res.message);
-  };
-
-  const handleSelectTheme = async (id: CozyThemeId, requiresPro: boolean) => {
-    if (requiresPro && !isPro) {
-      openPaywall('Unlock Sage Mist & Amber Dusk cozy themes with Stillness Pro.');
-      return;
-    }
-    await updatePreferences({ themeId: id });
-  };
-
-  const handleAddCustomQuote = async () => {
+  const handleAddQuote = async () => {
+    const trimmed = quoteDraft.trim();
+    if (!trimmed) return;
     if (!isPro && customQuotes.length >= 2) {
       openPaywall('Save unlimited personal quotes with Stillness Pro.');
       return;
     }
-    const trimmed = customQuoteInput.trim();
-    if (!trimmed) return;
     await saveQuote({
       id: `q-custom-${Date.now()}`,
       text: trimmed,
-      author: 'Future You',
+      author: 'You',
       tone: 'custom',
       isCustom: true,
     });
-    setCustomQuoteInput('');
-  };
-
-  const handleAddCustomSwap = async () => {
-    const trimmed = customSwapInput.trim();
-    if (!trimmed) return;
-    await saveSwap({
-      id: `swap-custom-${Date.now()}`,
-      title: trimmed,
-      durationMinutes: 10,
-      moods: ['bored', 'restless', 'stressed'],
-      isCustom: true,
-    });
-    setCustomSwapInput('');
+    setQuoteDraft('');
   };
 
   const confirmReset = () => {
-    Alert.alert(
-      'Erase all local data?',
-      'Since Stillness stores everything strictly on your phone, this permanently resets your rules, custom quotes, and streaks.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Reset Device Data',
-          style: 'destructive',
-          onPress: () => void resetAllLocalData(),
-        },
-      ]
-    );
+    Alert.alert('Reset Stillness?', 'This erases your local app rules and custom quotes.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Reset', style: 'destructive', onPress: () => void resetAllLocalData() },
+    ]);
   };
 
   return (
     <CozyScreen>
-      <Text style={[styles.screenTitle, { color: palette.text }]}>Settings</Text>
+      <Text style={[styles.title, { color: palette.text }]}>Settings</Text>
 
-      {/* Pro Status Card */}
-      <CozyCard elevated style={{ gap: 12 }}>
-        <View style={styles.rowBetween}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Sparkles size={18} color={palette.accent} />
-            <Text style={[styles.cardTitle, { color: palette.text }]}>
-              {isPro ? 'Stillness Pro Active' : 'Stillness Free Plan'}
-            </Text>
-          </View>
-          <CozyBadge label={isPro ? 'Pro' : 'Free'} tone={isPro ? 'primary' : 'neutral'} />
-        </View>
-        <Text style={[styles.helperText, { color: palette.textSecondary }]}>
-          {isPro
-            ? 'Hard Mode, AI Discipline Coach, unlimited categories & cozy themes are unlocked.'
-            : 'Upgrade anytime for Hard Mode, AI Coach, unlimited limits & cozy themes.'}
-        </Text>
-        {!isPro ? (
-          <View style={styles.rowBetween}>
-            <CozyButton
-              label="Explore Stillness Pro"
-              variant="accent"
-              onPress={() => openPaywall()}
-              style={{ flex: 1 }}
-            />
-            <CozyButton
-              label="Restore"
-              variant="ghost"
-              compact
-              onPress={() => void handleRestorePurchases()}
-            />
-          </View>
-        ) : null}
-
-        <View style={[styles.divider, { backgroundColor: palette.border }]} />
-        <View style={styles.rowBetween}>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.labelMedium, { color: palette.text }]}>
-              Developer Pro Preview
-            </Text>
-            <Text style={[styles.labelSmall, { color: palette.textMuted }]}>
-              Toggle Free vs. Pro locally while testing
-            </Text>
-          </View>
-          <Switch
-            value={preferences.devProOverride}
-            trackColor={{ false: palette.border, true: palette.primary }}
-            thumbColor={palette.surfaceElevated}
-            onValueChange={(v) => void updatePreferences({ devProOverride: v })}
-          />
-        </View>
-      </CozyCard>
-
-      {/* Daily Reclaimed Baseline Calibration */}
-      <SectionHeader
-        title="Time Reclaimed Baseline"
-        subtitle="Used to measure how much scrolling time you save each day"
-      />
+      {/* Permissions (Compact) */}
+      <SectionHeader title="Android Permissions" />
       <CozyCard style={{ gap: 12 }}>
-        <View style={styles.rowBetween}>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.labelMedium, { color: palette.text }]}>
-              {preferences.customBaselineMinutes === null
-                ? `Auto-calibrated (${formatDurationCompact(autoBaselineMinutes)}/day)`
-                : `Custom baseline (${formatDurationCompact(effectiveBaselineMinutes)}/day)`}
-            </Text>
-            <Text style={[styles.labelSmall, { color: palette.textMuted }]}>
-              {preferences.customBaselineMinutes === null
-                ? 'Calculated automatically from your past 6-day tracked average'
-                : 'Manual daily average before using Stillness'}
-            </Text>
-          </View>
-          <CozyButton
-            label={preferences.customBaselineMinutes === null ? 'Auto' : 'Use Auto'}
-            variant={preferences.customBaselineMinutes === null ? 'primary' : 'secondary'}
-            compact
-            onPress={() => void updatePreferences({ customBaselineMinutes: null })}
-          />
-        </View>
-        <View style={styles.rowBetween}>
-          <Text style={[styles.labelSmall, { color: palette.textSecondary }]}>Adjust manually</Text>
-          <View style={styles.stepper}>
-            <Pressable
-              onPress={() =>
-                void updatePreferences({
-                  customBaselineMinutes: Math.max(30, effectiveBaselineMinutes - 15),
-                })
-              }
-              style={[styles.stepBtn, { backgroundColor: palette.surfaceSubtle }]}
-            >
-              <Minus size={14} color={palette.text} />
-            </Pressable>
-            <Text style={[styles.stepValue, { color: palette.text }]}>
-              {formatDurationCompact(effectiveBaselineMinutes)}
-            </Text>
-            <Pressable
-              onPress={() =>
-                void updatePreferences({
-                  customBaselineMinutes: Math.min(480, effectiveBaselineMinutes + 15),
-                })
-              }
-              style={[styles.stepBtn, { backgroundColor: palette.surfaceSubtle }]}
-            >
-              <Plus size={14} color={palette.text} />
-            </Pressable>
-          </View>
-        </View>
+        <PermRow
+          label="Usage Access"
+          granted={permissions.usageAccess}
+          onGrant={async () => {
+            await ScreenTimeBridge.openUsageAccessSettings();
+            await refreshSystemState();
+          }}
+        />
+        <PermRow
+          label="Display Over Apps"
+          granted={permissions.overlayPermission}
+          onGrant={async () => {
+            await ScreenTimeBridge.openOverlaySettings();
+            await refreshSystemState();
+          }}
+        />
+        <PermRow
+          label="Notifications"
+          granted={permissions.notifications}
+          onGrant={async () => {
+            await ScreenTimeBridge.requestNotificationPermission();
+            await refreshSystemState();
+          }}
+        />
+        <PermRow
+          label="Battery Unrestricted"
+          granted={Boolean(permissions.batteryUnrestricted)}
+          onGrant={async () => {
+            await ScreenTimeBridge.openBatteryOptimizationSettings();
+            await refreshSystemState();
+          }}
+        />
+        <CozyButton
+          label="Open App Info (Pop-ups & Autostart)"
+          variant="secondary"
+          compact
+          onPress={() => void ScreenTimeBridge.openAppDetailsSettings()}
+        />
       </CozyCard>
 
-      {/* Cozy Themes */}
-      <SectionHeader title="Cozy Theme" subtitle="Choose the atmosphere that feels calmest" />
-      <CozyCard style={{ gap: 10 }}>
-        <View style={styles.themeGrid}>
-          {THEME_OPTIONS.map((t) => {
-            const selected = preferences.themeId === t.id;
-            const locked = t.isPro && !isPro;
+      {/* Motivational Quotes */}
+      <SectionHeader title="Quotes" />
+      <CozyCard style={{ gap: 12 }}>
+        <View style={styles.chipRow}>
+          {QUOTE_TONES.map((t) => {
+            const active = preferences.quoteTone === t.id;
             return (
               <Pressable
                 key={t.id}
-                onPress={() => void handleSelectTheme(t.id, t.isPro)}
+                onPress={() => void updatePreferences({ quoteTone: t.id })}
                 style={[
-                  styles.themeChip,
-                  {
-                    backgroundColor: selected ? palette.primarySoft : palette.surfaceSubtle,
-                    borderColor: selected ? palette.primary : palette.border,
-                  },
-                ]}
-              >
-                <View style={[styles.swatch, { backgroundColor: t.swatch, borderColor: palette.border }]} />
-                <Text style={[styles.themeLabel, { color: palette.text }]}>{t.label}</Text>
-                {locked ? <Lock size={12} color={palette.accent} /> : null}
-                {selected ? <Palette size={13} color={palette.primary} /> : null}
-              </Pressable>
-            );
-          })}
-        </View>
-      </CozyCard>
-
-      {/* Quotes & Tone */}
-      <SectionHeader
-        title="Motivational Quotes"
-        subtitle="Shown on notifications & cozy pause shields"
-      />
-      <CozyCard style={{ gap: 12 }}>
-        <View style={styles.chipWrap}>
-          {QUOTE_TONES.map((tone) => {
-            const active = preferences.quoteTone === tone.id;
-            return (
-              <Pressable
-                key={tone.id}
-                onPress={() => void updatePreferences({ quoteTone: tone.id })}
-                style={[
-                  styles.toneBtn,
+                  styles.chip,
                   { backgroundColor: active ? palette.primary : palette.surfaceSubtle },
                 ]}
               >
@@ -322,7 +161,7 @@ export default function SettingsScreen() {
                     fontWeight: '600',
                   }}
                 >
-                  {tone.label}
+                  {t.label}
                 </Text>
               </Pressable>
             );
@@ -331,26 +170,30 @@ export default function SettingsScreen() {
 
         <View style={styles.inputRow}>
           <TextInput
-            placeholder="Write a personal note to future you..."
+            placeholder="Add your own reminder quote..."
             placeholderTextColor={palette.textMuted}
-            value={customQuoteInput}
-            onChangeText={setCustomQuoteInput}
+            value={quoteDraft}
+            onChangeText={setQuoteDraft}
             style={[
-              styles.inlineInput,
-              { backgroundColor: palette.surfaceSubtle, color: palette.text, borderColor: palette.border },
+              styles.input,
+              {
+                backgroundColor: palette.surfaceSubtle,
+                color: palette.text,
+                borderColor: palette.border,
+              },
             ]}
           />
           <Pressable
-            onPress={() => void handleAddCustomQuote()}
-            style={[styles.squareBtn, { backgroundColor: palette.primary }]}
+            onPress={() => void handleAddQuote()}
+            style={[styles.addBtn, { backgroundColor: palette.primary }]}
           >
             <Plus size={18} color={palette.primaryText} />
           </Pressable>
         </View>
 
         {customQuotes.map((q) => (
-          <View key={q.id} style={styles.listRow}>
-            <Text style={[styles.listText, { color: palette.textSecondary }]}>“{q.text}”</Text>
+          <View key={q.id} style={styles.rowBetween}>
+            <Text style={[styles.quoteItem, { color: palette.textSecondary }]}>“{q.text}”</Text>
             <Pressable onPress={() => void removeQuote(q.id)}>
               <Trash2 size={15} color={palette.textMuted} />
             </Pressable>
@@ -358,230 +201,150 @@ export default function SettingsScreen() {
         ))}
       </CozyCard>
 
-      {/* Personal Offline Swaps */}
-      <SectionHeader
-        title="Personal Swap Menu"
-        subtitle="Alternatives displayed when an app hits its limit"
-      />
+      {/* Evening Wind-Down */}
+      {windDown ? (
+        <>
+          <SectionHeader title="Night Wind-Down" />
+          <CozyCard style={styles.rowBetween}>
+            <View>
+              <Text style={[styles.rowLabel, { color: palette.text }]}>{windDown.name}</Text>
+              <Text style={[styles.subText, { color: palette.textMuted }]}>
+                {formatMinutesToClock(windDown.startMinute)} –{' '}
+                {formatMinutesToClock(windDown.endMinute)}
+              </Text>
+            </View>
+            <Switch
+              value={windDown.enabled}
+              trackColor={{ false: palette.border, true: palette.primary }}
+              thumbColor={palette.surfaceElevated}
+              onValueChange={(v) => void saveSchedule({ ...windDown, enabled: v })}
+            />
+          </CozyCard>
+        </>
+      ) : null}
+
+      {/* Theme */}
+      <SectionHeader title="Theme" />
+      <CozyCard>
+        <View style={styles.chipRow}>
+          {THEMES.map((t) => {
+            const active = preferences.themeId === t.id;
+            const locked = t.isPro && !isPro;
+            return (
+              <Pressable
+                key={t.id}
+                onPress={() => {
+                  if (locked) {
+                    openPaywall('Unlock Sage & Dusk themes with Stillness Pro.');
+                    return;
+                  }
+                  void updatePreferences({ themeId: t.id });
+                }}
+                style={[
+                  styles.themeChip,
+                  {
+                    backgroundColor: active ? palette.primarySoft : palette.surfaceSubtle,
+                    borderColor: active ? palette.primary : palette.border,
+                  },
+                ]}
+              >
+                <View style={[styles.swatch, { backgroundColor: t.swatch }]} />
+                <Text style={{ color: palette.text, fontSize: 13, fontWeight: '600' }}>
+                  {t.label}
+                </Text>
+                {locked ? <Lock size={11} color={palette.accent} /> : null}
+              </Pressable>
+            );
+          })}
+        </View>
+      </CozyCard>
+
+      {/* Stillness Pro + AI Proxy */}
+      <SectionHeader title="Stillness Pro" />
       <CozyCard style={{ gap: 12 }}>
+        <View style={styles.rowBetween}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Sparkles size={16} color={palette.accent} />
+            <Text style={[styles.rowLabel, { color: palette.text }]}>
+              {isPro ? 'Pro Preview Active' : 'Free Plan'}
+            </Text>
+          </View>
+          <Switch
+            value={preferences.devProOverride}
+            trackColor={{ false: palette.border, true: palette.primary }}
+            thumbColor={palette.surfaceElevated}
+            onValueChange={(v) => void updatePreferences({ devProOverride: v })}
+          />
+        </View>
+
         <View style={styles.inputRow}>
           <TextInput
-            placeholder="e.g., Practice guitar for 10 min"
+            placeholder="Optional AI Coach Worker URL"
             placeholderTextColor={palette.textMuted}
-            value={customSwapInput}
-            onChangeText={setCustomSwapInput}
+            autoCapitalize="none"
+            autoCorrect={false}
+            value={workerDraft}
+            onChangeText={setWorkerDraft}
             style={[
-              styles.inlineInput,
-              { backgroundColor: palette.surfaceSubtle, color: palette.text, borderColor: palette.border },
-            ]}
-          />
-          <Pressable
-            onPress={() => void handleAddCustomSwap()}
-            style={[styles.squareBtn, { backgroundColor: palette.primary }]}
-          >
-            <Plus size={18} color={palette.primaryText} />
-          </Pressable>
-        </View>
-        {customSwaps.map((s) => (
-          <View key={s.id} style={styles.listRow}>
-            <Text style={[styles.listText, { color: palette.textSecondary }]}>• {s.title}</Text>
-            <Pressable onPress={() => void removeSwap(s.id)}>
-              <Trash2 size={15} color={palette.textMuted} />
-            </Pressable>
-          </View>
-        ))}
-      </CozyCard>
-
-      {/* Android Permissions */}
-      <SectionHeader title="Android System Permissions" subtitle="Required for background tracking" />
-      <CozyCard style={{ gap: 12 }}>
-        <View style={styles.rowBetween}>
-          <Text style={[styles.labelMedium, { color: palette.text }]}>Usage Access</Text>
-          {permissions.usageAccess ? (
-            <CheckCircle2 size={18} color={palette.primary} />
-          ) : (
-            <CozyButton
-              label="Grant"
-              variant="secondary"
-              compact
-              onPress={async () => {
-                await ScreenTimeBridge.openUsageAccessSettings();
-                await refreshSystemState();
-              }}
-            />
-          )}
-        </View>
-        <View style={styles.rowBetween}>
-          <Text style={[styles.labelMedium, { color: palette.text }]}>Display Over Other Apps</Text>
-          {permissions.overlayPermission ? (
-            <CheckCircle2 size={18} color={palette.primary} />
-          ) : (
-            <CozyButton
-              label="Grant"
-              variant="secondary"
-              compact
-              onPress={async () => {
-                await ScreenTimeBridge.openOverlaySettings();
-                await refreshSystemState();
-              }}
-            />
-          )}
-        </View>
-        <View style={styles.rowBetween}>
-          <Text style={[styles.labelMedium, { color: palette.text }]}>Notifications</Text>
-          {permissions.notifications ? (
-            <CheckCircle2 size={18} color={palette.primary} />
-          ) : (
-            <CozyButton
-              label="Allow"
-              variant="secondary"
-              compact
-              onPress={async () => {
-                await ScreenTimeBridge.requestNotificationPermission();
-                await refreshSystemState();
-              }}
-            />
-          )}
-        </View>
-        <View style={styles.rowBetween}>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.labelMedium, { color: palette.text }]}>Battery Unrestricted</Text>
-            <Text style={[styles.labelSmall, { color: palette.textMuted }]}>
-              Prevents Android from sleeping the background guard
-            </Text>
-          </View>
-          {permissions.batteryUnrestricted ? (
-            <CheckCircle2 size={18} color={palette.primary} />
-          ) : (
-            <CozyButton
-              label="Allow"
-              variant="secondary"
-              compact
-              icon={<BatteryCharging size={14} color={palette.text} />}
-              onPress={async () => {
-                await ScreenTimeBridge.openBatteryOptimizationSettings();
-                await refreshSystemState();
-              }}
-            />
-          )}
-        </View>
-      </CozyCard>
-
-      {/* POCO / Xiaomi HyperOS Reliability & Home Widget Helper */}
-      <SectionHeader
-        title={isXiaomiFamily ? 'POCO / HyperOS Setup Helper' : 'Background & Widget Tips'}
-        subtitle="Keep the Cozy Shield & Home Widget running smoothly"
-      />
-      <CozyCard style={{ gap: 10 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Smartphone size={17} color={palette.accent} />
-          <Text style={[styles.labelMedium, { color: palette.text }]}>
-            {isXiaomiFamily
-              ? 'Recommended for HyperOS / MIUI phones'
-              : 'Extra Android Reliability & Widget'}
-          </Text>
-        </View>
-        <Text style={[styles.helperText, { color: palette.textSecondary }]}>
-          • Open App Info → Other permissions → enable “Display pop-up windows while running in the
-          background” & Autostart.{'\n'}
-          • Long-press your home screen → Widgets → add “Stillness · Daily Calm” to see reclaimed
-          time at a glance.
-        </Text>
-        <CozyButton
-          label="Open Stillness App Info"
-          variant="secondary"
-          compact
-          onPress={() => void ScreenTimeBridge.openAppDetailsSettings()}
-        />
-      </CozyCard>
-
-      {/* Optional Gemini Proxy Endpoint */}
-      <SectionHeader
-        title="AI Coach Proxy (Optional)"
-        subtitle="Leave blank for 100% offline coach, or paste your Cloudflare Worker URL"
-      />
-      <CozyCard style={{ gap: 10 }}>
-        <TextInput
-          placeholder="https://stillness-coach-worker.your-subdomain.workers.dev"
-          placeholderTextColor={palette.textMuted}
-          autoCapitalize="none"
-          autoCorrect={false}
-          value={workerUrlDraft}
-          onChangeText={setWorkerUrlDraft}
-          style={[
-            styles.inlineInput,
-            { backgroundColor: palette.surfaceSubtle, color: palette.text, borderColor: palette.border },
-          ]}
-        />
-        <View style={styles.rowBetween}>
-          <CozyButton
-            label="Save Endpoint"
-            variant="secondary"
-            compact
-            onPress={() => void updatePreferences({ coachWorkerUrl: workerUrlDraft.trim() })}
-            style={{ flex: 1 }}
-          />
-          <CozyButton
-            label={testingWorker ? 'Testing...' : 'Test Connection'}
-            variant="primary"
-            compact
-            disabled={testingWorker}
-            icon={<Wifi size={13} color={palette.primaryText} />}
-            onPress={() => void handleTestWorker()}
-            style={{ flex: 1 }}
-          />
-        </View>
-        {workerHealth ? (
-          <View
-            style={[
-              styles.healthBanner,
+              styles.input,
               {
-                backgroundColor: workerHealth.ok ? palette.primarySoft : palette.warningSoft,
+                backgroundColor: palette.surfaceSubtle,
+                color: palette.text,
+                borderColor: palette.border,
               },
             ]}
-          >
-            <Text
-              style={[
-                styles.healthText,
-                { color: workerHealth.ok ? palette.primary : palette.warning },
-              ]}
-            >
-              {workerHealth.message}
-            </Text>
-          </View>
-        ) : null}
+          />
+          <CozyButton
+            label="Save"
+            variant="secondary"
+            compact
+            onPress={() => void updatePreferences({ coachWorkerUrl: workerDraft.trim() })}
+          />
+        </View>
       </CozyCard>
 
-      {/* Privacy & Data Ownership */}
+      {/* Privacy & Reset */}
       <CozyCard style={{ gap: 10 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <ShieldCheck size={18} color={palette.primary} />
-          <Text style={[styles.cardTitle, { color: palette.text }]}>100% On-Device Privacy</Text>
+          <ShieldCheck size={16} color={palette.primary} />
+          <Text style={[styles.rowLabel, { color: palette.text }]}>100% On-Device Privacy</Text>
         </View>
-        <Text style={[styles.helperText, { color: palette.textSecondary }]}>
-          Stillness has no analytics SDK, no advertising IDs, and no cloud usage database. Your
-          rules, limits, and time statistics live exclusively inside local SQLite on your phone.
+        <Text style={[styles.subText, { color: palette.textMuted }]}>
+          Zero accounts, zero analytics, zero cloud usage logs.
         </Text>
-        <CozyButton
-          label="Erase All Local Data"
-          variant="danger"
-          compact
-          onPress={confirmReset}
-        />
+        <CozyButton label="Reset Local Data" variant="danger" compact onPress={confirmReset} />
       </CozyCard>
     </CozyScreen>
   );
 }
 
+function PermRow({
+  label,
+  granted,
+  onGrant,
+}: {
+  label: string;
+  granted: boolean;
+  onGrant: () => void;
+}) {
+  const { palette } = useCozyTheme();
+  return (
+    <View style={styles.rowBetween}>
+      <Text style={[styles.rowLabel, { color: palette.text }]}>{label}</Text>
+      {granted ? (
+        <CheckCircle2 size={18} color={palette.primary} />
+      ) : (
+        <CozyButton label="Allow" variant="secondary" compact onPress={onGrant} />
+      )}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  screenTitle: {
-    fontSize: 26,
+  title: {
+    fontSize: 28,
     fontWeight: '700',
-    letterSpacing: -0.5,
-  },
-  cardTitle: {
-    fontSize: 16,
-    fontWeight: '700',
+    letterSpacing: -0.6,
   },
   rowBetween: {
     flexDirection: 'row',
@@ -589,51 +352,20 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 10,
   },
-  helperText: {
-    fontSize: 13,
-    lineHeight: 20,
-  },
-  divider: {
-    height: 1,
-    width: '100%',
-  },
-  labelMedium: {
-    fontSize: 14,
+  rowLabel: {
+    fontSize: 15,
     fontWeight: '600',
   },
-  labelSmall: {
+  subText: {
     fontSize: 12,
+    lineHeight: 18,
   },
-  themeGrid: {
+  chipRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
   },
-  themeChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: Radii.md,
-    borderWidth: 1,
-  },
-  swatch: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    borderWidth: 1,
-  },
-  themeLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  chipWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  toneBtn: {
+  chip: {
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: Radii.pill,
@@ -643,7 +375,7 @@ const styles = StyleSheet.create({
     gap: 8,
     alignItems: 'center',
   },
-  inlineInput: {
+  input: {
     flex: 1,
     borderWidth: 1,
     borderRadius: Radii.md,
@@ -651,50 +383,30 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     fontSize: 14,
   },
-  squareBtn: {
+  addBtn: {
     width: 42,
     height: 42,
     borderRadius: Radii.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  listRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
-  listText: {
+  quoteItem: {
     flex: 1,
     fontSize: 13,
     lineHeight: 19,
   },
-  healthBanner: {
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: Radii.md,
-  },
-  healthText: {
-    fontSize: 12,
-    fontWeight: '600',
-    lineHeight: 17,
-  },
-  stepper: {
+  themeChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
   },
-  stepBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stepValue: {
-    fontSize: 14,
-    fontWeight: '700',
-    minWidth: 56,
-    textAlign: 'center',
+  swatch: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
   },
 });

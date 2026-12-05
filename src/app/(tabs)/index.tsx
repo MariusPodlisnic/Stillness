@@ -1,76 +1,70 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import {
-  Award,
+  AlertCircle,
   ChevronRight,
-  Clock,
-  Flame,
-  Moon,
+  Lock,
+  Plus,
   RefreshCw,
   Shield,
-  ShieldCheck,
   Sparkles,
-  Zap,
 } from 'lucide-react-native';
 
-import { BreathingOrb } from '@/components/cozy/BreathingOrb';
+import { AppPickerModal } from '@/components/cozy/AppPickerModal';
 import { CategoryDetailModal } from '@/components/cozy/CategoryDetailModal';
-import { FocusSessionCard } from '@/components/cozy/FocusSessionCard';
 import {
-  CozyBadge,
   CozyButton,
   CozyCard,
   CozyProgressBar,
   CozyScreen,
-  DifficultyBadge,
   SectionHeader,
 } from '@/components/cozy/CozyPrimitives';
 import { InterventionPreviewModal } from '@/components/cozy/InterventionPreviewModal';
 import { useStillness } from '@/context/StillnessContext';
+import { canAddTrackedApp } from '@/services/entitlements';
 import {
   formatDurationCompact,
-  formatMinutesToClock,
-  isScheduleActiveNow,
+  getHardModeLockRemainingMinutes,
 } from '@/services/ruleEngine';
 import { ScreenTimeBridge } from '@/services/screenTimeBridge';
 import { useCozyTheme } from '@/theme/ThemeProvider';
-import { Spacing } from '@/theme/tokens';
+import { Radii, Spacing } from '@/theme/tokens';
+import { DifficultyLevel } from '@/types/stillness';
 
-function getGreeting(): string {
-  const hour = new Date().getHours();
-  if (hour < 12) return 'Good morning';
-  if (hour < 18) return 'Good afternoon';
-  return 'Good evening';
-}
+const PACE_LABELS: { id: DifficultyLevel; label: string; hint: string }[] = [
+  { id: 'easy', label: 'Easy', hint: 'Gentle notification' },
+  { id: 'medium', label: 'Medium', hint: '10s breathing pause' },
+  { id: 'hard', label: 'Hard', hint: 'Strict lock' },
+];
 
-export default function TodayScreen() {
+export default function HomeScreen() {
   const router = useRouter();
   const { palette } = useCozyTheme();
   const {
+    isPro,
     preferences,
+    apps,
     categorySummaries,
-    schedules,
     quotes,
     swaps,
     totalTrackedMinutesToday,
-    reclaimedMinutesToday,
-    effectiveBaselineMinutes,
     urgesResistedToday,
-    currentStreakDays,
-    peakScrollWindow,
-    milestoneProgress,
-    monitorRunning,
     isNativeMonitorAvailable,
     permissions,
+    hardModeLocked,
+    setGlobalDifficulty,
     toggleMonitoringService,
     refreshSystemState,
+    openPaywall,
   } = useStillness();
 
   const [quoteIdx, setQuoteIdx] = useState(0);
   const [previewVisible, setPreviewVisible] = useState(false);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
+  const [pickerVisible, setPickerVisible] = useState(false);
+  const [pickerCategoryId, setPickerCategoryId] = useState<string | undefined>(undefined);
 
   const filteredQuotes = useMemo(() => {
     const match = quotes.filter((q) => {
@@ -89,336 +83,245 @@ export default function TodayScreen() {
     swaps[quoteIdx % Math.max(1, swaps.length)]?.title ??
     'Step away for a glass of water and 5 slow breaths.';
 
-  const activeSchedules = useMemo(
-    () => schedules.filter((s) => isScheduleActiveNow(s)),
-    [schedules]
-  );
+  const needsSetup =
+    permissions.platformSupported && (!permissions.usageAccess || !permissions.overlayPermission);
 
-  const handleTestShield = async () => {
-    // If running on a real Android native build with overlay permission, trigger real native shield too!
+  const activePaceHint =
+    PACE_LABELS.find((p) => p.id === preferences.globalDifficulty)?.hint ?? '';
+
+  const handleSelectPace = async (level: DifficultyLevel) => {
+    if (hardModeLocked && level !== 'hard') {
+      const left = getHardModeLockRemainingMinutes(preferences);
+      Alert.alert('Locked', `Hard Mode lock has ${left}m left.`);
+      return;
+    }
+    void Haptics.selectionAsync();
+    await setGlobalDifficulty(level);
+  };
+
+  const handleOpenPicker = (catId?: string) => {
+    if (!canAddTrackedApp(apps.length, isPro)) {
+      openPaywall('Block unlimited apps with Stillness Pro.');
+      return;
+    }
+    setPickerCategoryId(catId);
+    setPickerVisible(true);
+  };
+
+  const handlePreviewShield = async () => {
     if (isNativeMonitorAvailable && permissions.overlayPermission) {
-      const triggered = await ScreenTimeBridge.previewIntervention(
+      const ok = await ScreenTimeBridge.previewIntervention(
         preferences.globalDifficulty,
         'Instagram',
         activeQuote.text,
         activeSwap
       );
-      if (triggered) return;
+      if (ok) return;
     }
     setPreviewVisible(true);
   };
 
   return (
     <CozyScreen>
-      {/* Top Greeting & Status */}
-      <View style={styles.headerRow}>
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.greeting, { color: palette.textMuted }]}>{getGreeting()}</Text>
-          <Text style={[styles.title, { color: palette.text }]}>Stillness</Text>
+      {/* Clean Header with Shield Toggle */}
+      <View style={styles.header}>
+        <View>
+          <Text style={[styles.brand, { color: palette.text }]}>Stillness</Text>
+          <Text style={[styles.tagline, { color: palette.textMuted }]}>
+            {preferences.monitorEnabled ? 'Blocking active · 100% private' : 'Blocking paused'}
+          </Text>
         </View>
-        <DifficultyBadge level={preferences.globalDifficulty} />
+        <Switch
+          value={preferences.monitorEnabled}
+          trackColor={{ false: palette.border, true: palette.primary }}
+          thumbColor={palette.surfaceElevated}
+          onValueChange={(v) => void toggleMonitoringService(v)}
+        />
       </View>
 
-      {/* Privacy + Background Guard Status Pill */}
-      <CozyCard style={styles.statusStrip}>
-        <View style={styles.statusLeft}>
-          <View
-            style={[
-              styles.statusDot,
-              {
-                backgroundColor:
-                  preferences.monitorEnabled && (monitorRunning || !isNativeMonitorAvailable)
-                    ? palette.primary
-                    : palette.warning,
-              },
-            ]}
-          />
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.statusTitle, { color: palette.text }]}>
-              {preferences.monitorEnabled
-                ? isNativeMonitorAvailable
-                  ? monitorRunning
-                    ? 'Background Guard Active'
-                    : 'Guard Ready · Tap Start'
-                  : 'Local Preview Mode'
-                : 'Background Guard Paused'}
+      {/* Missing Permissions Nudge (only shown when needed) */}
+      {needsSetup ? (
+        <Pressable onPress={() => router.push('/(tabs)/settings')}>
+          <CozyCard style={[styles.alertCard, { backgroundColor: palette.warningSoft }]}>
+            <AlertCircle size={18} color={palette.warning} />
+            <Text style={[styles.alertText, { color: palette.text }]}>
+              Finish Android permissions in Settings so blocking works in the background.
             </Text>
-            <Text style={[styles.statusSub, { color: palette.textMuted }]}>
-              100% on-device · zero usage data leaves your phone
-            </Text>
-          </View>
-        </View>
-        <CozyButton
-          label={preferences.monitorEnabled ? 'Pause' : 'Resume'}
-          variant={preferences.monitorEnabled ? 'secondary' : 'primary'}
-          compact
-          onPress={() => void toggleMonitoringService(!preferences.monitorEnabled)}
-        />
-      </CozyCard>
-
-      {/* Time Reclaimed Hero */}
-      <CozyCard elevated style={styles.heroCard}>
-        <View style={styles.heroTop}>
-          <BreathingOrb
-            size={128}
-            label={formatDurationCompact(reclaimedMinutesToday)}
-            sublabel="reclaimed today"
-          />
-          <View style={styles.heroStats}>
-            <View style={styles.metricBlock}>
-              <Text style={[styles.metricLabel, { color: palette.textMuted }]}>Tracked Today</Text>
-              <Text style={[styles.metricValue, { color: palette.text }]}>
-                {formatDurationCompact(totalTrackedMinutesToday)}
-              </Text>
-              <Text style={[styles.metricSub, { color: palette.textMuted }]}>
-                vs {formatDurationCompact(effectiveBaselineMinutes)} baseline
-              </Text>
-            </View>
-            <View style={[styles.metricDivider, { backgroundColor: palette.border }]} />
-            <View style={styles.dualMetricRow}>
-              <View style={[styles.metricBlock, { flex: 1 }]}>
-                <View style={styles.streakRow}>
-                  <Flame size={14} color={palette.accent} />
-                  <Text style={[styles.metricLabel, { color: palette.textMuted }]}>Streak</Text>
-                </View>
-                <Text style={[styles.metricValueSm, { color: palette.text }]}>
-                  {currentStreakDays}d
-                </Text>
-              </View>
-              <View style={[styles.metricBlock, { flex: 1 }]}>
-                <View style={styles.streakRow}>
-                  <ShieldCheck size={14} color={palette.primary} />
-                  <Text style={[styles.metricLabel, { color: palette.textMuted }]}>Resisted</Text>
-                </View>
-                <Text style={[styles.metricValueSm, { color: palette.text }]}>
-                  {urgesResistedToday}
-                </Text>
-              </View>
-            </View>
-          </View>
-        </View>
-
-        <View style={styles.heroActions}>
-          <CozyButton
-            label="Preview Cozy Shield"
-            variant="secondary"
-            compact
-            icon={<Shield size={15} color={palette.text} />}
-            onPress={() => void handleTestShield()}
-            style={{ flex: 1 }}
-          />
-          <CozyButton
-            label="Need an Idea?"
-            variant="primary"
-            compact
-            icon={<Sparkles size={15} color={palette.primaryText} />}
-            onPress={() => router.push('/(tabs)/coach')}
-            style={{ flex: 1 }}
-          />
-        </View>
-      </CozyCard>
-
-      {/* 1-Tap Focus Session */}
-      <FocusSessionCard />
-
-      {/* Active Schedules Banner */}
-      {activeSchedules.length > 0 ? (
-        <CozyCard style={[styles.scheduleBanner, { backgroundColor: palette.primarySoft }]}>
-          <Moon size={18} color={palette.primary} />
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.scheduleTitle, { color: palette.primary }]}>
-              {activeSchedules[0].name} is active
-            </Text>
-            <Text style={[styles.scheduleSub, { color: palette.textSecondary }]}>
-              {formatMinutesToClock(activeSchedules[0].startMinute)} –{' '}
-              {formatMinutesToClock(activeSchedules[0].endMinute)}
-            </Text>
-          </View>
-          <CozyBadge label="Protected" tone="primary" />
-        </CozyCard>
+            <ChevronRight size={16} color={palette.textMuted} />
+          </CozyCard>
+        </Pressable>
       ) : null}
 
-      {/* Daily Budgets */}
+      {/* Simple Summary + Pace Selector */}
+      <CozyCard elevated style={{ gap: 16 }}>
+        <View style={styles.summaryRow}>
+          <View style={styles.statCol}>
+            <Text style={[styles.statBig, { color: palette.text }]}>
+              {formatDurationCompact(totalTrackedMinutesToday)}
+            </Text>
+            <Text style={[styles.statLabel, { color: palette.textMuted }]}>used today</Text>
+          </View>
+          <View style={[styles.vDivider, { backgroundColor: palette.border }]} />
+          <View style={styles.statCol}>
+            <Text style={[styles.statBig, { color: palette.primary }]}>
+              {urgesResistedToday}
+            </Text>
+            <Text style={[styles.statLabel, { color: palette.textMuted }]}>urges resisted</Text>
+          </View>
+        </View>
+
+        <View style={{ gap: 6 }}>
+          <View style={styles.paceRow}>
+            {PACE_LABELS.map((item) => {
+              const active = preferences.globalDifficulty === item.id;
+              const lockedPro = item.id === 'hard' && !isPro;
+              return (
+                <Pressable
+                  key={item.id}
+                  onPress={() => void handleSelectPace(item.id)}
+                  style={[
+                    styles.paceBtn,
+                    { backgroundColor: active ? palette.primary : palette.surfaceSubtle },
+                  ]}
+                >
+                  <View style={styles.paceInner}>
+                    {lockedPro ? (
+                      <Lock
+                        size={11}
+                        color={active ? palette.primaryText : palette.textMuted}
+                      />
+                    ) : null}
+                    <Text
+                      style={[
+                        styles.paceText,
+                        { color: active ? palette.primaryText : palette.text },
+                      ]}
+                    >
+                      {item.label}
+                    </Text>
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+          <Text style={[styles.paceHint, { color: palette.textMuted }]}>
+            {activePaceHint} when a limit is reached
+          </Text>
+        </View>
+      </CozyCard>
+
+      {/* Blocked Apps & Daily Budgets */}
       <SectionHeader
-        title="Today’s Budgets"
-        subtitle="Tap a category for stats & quick budget edits"
+        title="Blocked Apps"
+        subtitle="Tap a category for stats & limits"
         action={
-          <Pressable
-            onPress={() => void refreshSystemState()}
-            style={[styles.iconChip, { backgroundColor: palette.surfaceSubtle }]}
-          >
-            <RefreshCw size={15} color={palette.textSecondary} />
-          </Pressable>
+          <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+            <Pressable
+              onPress={() => void refreshSystemState()}
+              style={[styles.iconBtn, { backgroundColor: palette.surfaceSubtle }]}
+            >
+              <RefreshCw size={15} color={palette.textSecondary} />
+            </Pressable>
+            <CozyButton
+              label="Add Apps"
+              compact
+              icon={<Plus size={14} color={palette.primaryText} />}
+              onPress={() => handleOpenPicker()}
+            />
+          </View>
         }
       />
 
-      {categorySummaries.length === 0 ? (
-        <CozyCard style={{ alignItems: 'center', gap: 10 }}>
-          <Text style={[styles.emptyText, { color: palette.textSecondary }]}>
-            No categories configured yet.
-          </Text>
-          <CozyButton
-            label="Set Up Limits"
-            compact
-            onPress={() => router.push('/(tabs)/limits')}
-          />
-        </CozyCard>
-      ) : (
-        <View style={{ gap: Spacing.md }}>
-          {categorySummaries.map((summary) => (
-            <Pressable
-              key={summary.category.id}
-              onPress={() => {
-                void Haptics.selectionAsync();
-                setSelectedCategoryId(summary.category.id);
-              }}
-              style={({ pressed }) => ({ opacity: pressed ? 0.86 : 1 })}
-            >
-              <CozyCard style={{ gap: 10 }}>
-                <View style={styles.catHeader}>
-                  <View style={styles.catTitleRow}>
-                    <View
-                      style={[styles.catDot, { backgroundColor: summary.category.color }]}
-                    />
-                    <Text style={[styles.catName, { color: palette.text }]}>
-                      {summary.category.name}
-                    </Text>
-                  </View>
-                  <View style={styles.catUsageRight}>
-                    <Text
-                      style={[
-                        styles.catUsageText,
-                        { color: summary.isExceeded ? palette.danger : palette.textSecondary },
-                      ]}
-                    >
-                      {formatDurationCompact(summary.usedMinutes)} /{' '}
-                      {formatDurationCompact(summary.limitMinutes)}
-                    </Text>
-                    <ChevronRight size={16} color={palette.textMuted} />
-                  </View>
-                </View>
-
-                <CozyProgressBar
-                  progress={summary.ratio}
-                  color={summary.isExceeded ? palette.danger : summary.category.color}
-                />
-
-                <View style={styles.catFooter}>
-                  <Text style={[styles.catMeta, { color: palette.textMuted }]}>
-                    {summary.apps.length === 0
-                      ? 'Tap to view stats or edit budget'
-                      : summary.apps
-                          .slice(0, 3)
-                          .map((a) => `${a.rule.appName} (${a.usedMinutes}m)`)
-                          .join(' · ')}
+      <View style={{ gap: Spacing.sm }}>
+        {categorySummaries.map((summary) => (
+          <Pressable
+            key={summary.category.id}
+            onPress={() => {
+              void Haptics.selectionAsync();
+              setSelectedCategoryId(summary.category.id);
+            }}
+            style={({ pressed }) => ({ opacity: pressed ? 0.86 : 1 })}
+          >
+            <CozyCard style={{ gap: 10, paddingVertical: 16 }}>
+              <View style={styles.catTop}>
+                <View style={styles.catLeft}>
+                  <View style={[styles.catDot, { backgroundColor: summary.category.color }]} />
+                  <Text style={[styles.catName, { color: palette.text }]}>
+                    {summary.category.name}
                   </Text>
-                  <CozyBadge
-                    label={summary.effectiveDifficulty.toUpperCase()}
-                    tone={
-                      summary.effectiveDifficulty === 'hard'
-                        ? 'danger'
-                        : summary.effectiveDifficulty === 'medium'
-                          ? 'warning'
-                          : 'primary'
-                    }
-                  />
                 </View>
-              </CozyCard>
-            </Pressable>
-          ))}
-        </View>
-      )}
+                <View style={styles.catRight}>
+                  <Text
+                    style={[
+                      styles.catUsage,
+                      { color: summary.isExceeded ? palette.danger : palette.textSecondary },
+                    ]}
+                  >
+                    {formatDurationCompact(summary.usedMinutes)} /{' '}
+                    {formatDurationCompact(summary.limitMinutes)}
+                  </Text>
+                  <ChevronRight size={16} color={palette.textMuted} />
+                </View>
+              </View>
 
-      {/* Peak Scrolling Window Insight (On-Device) */}
-      {peakScrollWindow ? (
-        <CozyCard style={{ gap: 10 }}>
-          <View style={styles.insightHeader}>
-            <View style={[styles.insightIcon, { backgroundColor: palette.accentSoft }]}>
-              <Clock size={16} color={palette.accent} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.insightEyebrow, { color: palette.accent }]}>
-                PEAK SCROLLING WINDOW
-              </Text>
-              <Text style={[styles.insightTitle, { color: palette.text }]}>
-                Most active around {peakScrollWindow.label}
-              </Text>
-            </View>
-          </View>
-          <Text style={[styles.insightBody, { color: palette.textSecondary }]}>
-            {peakScrollWindow.suggestion}
-          </Text>
-          <CozyButton
-            label="Adjust Time Schedules"
-            variant="secondary"
-            compact
-            onPress={() => router.push('/(tabs)/limits')}
-          />
-        </CozyCard>
-      ) : null}
+              <CozyProgressBar
+                progress={summary.ratio}
+                color={summary.isExceeded ? palette.danger : summary.category.color}
+              />
 
-      {/* Time Reclaimed Milestones */}
+              <Text style={[styles.catApps, { color: palette.textMuted }]} numberOfLines={1}>
+                {summary.apps.length === 0
+                  ? 'Tap to add apps'
+                  : summary.apps.map((a) => a.rule.appName).join(', ')}
+              </Text>
+            </CozyCard>
+          </Pressable>
+        ))}
+      </View>
+
+      {/* Daily Motivational Quote */}
       <SectionHeader
-        title="Time Reclaimed"
-        subtitle={`${milestoneProgress.unlockedCount} milestone${
-          milestoneProgress.unlockedCount === 1 ? '' : 's'
-        } unlocked on-device`}
+        title="Daily Quote"
+        action={
+          <Pressable onPress={() => void handlePreviewShield()}>
+            <View style={styles.previewLink}>
+              <Shield size={13} color={palette.primary} />
+              <Text style={[styles.previewText, { color: palette.primary }]}>Test Shield</Text>
+            </View>
+          </Pressable>
+        }
       />
-      <CozyCard style={{ gap: 12 }}>
-        <View style={styles.insightHeader}>
-          <View style={[styles.insightIcon, { backgroundColor: palette.primarySoft }]}>
-            <Award size={18} color={palette.primary} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.insightTitle, { color: palette.text }]}>
-              {milestoneProgress.latestUnlocked
-                ? milestoneProgress.latestUnlocked.title
-                : 'First Milestone Ahead'}
-            </Text>
-            <Text style={[styles.insightBody, { color: palette.textMuted }]}>
-              {milestoneProgress.latestUnlocked
-                ? milestoneProgress.latestUnlocked.subtitle
-                : `Next up: ${milestoneProgress.nextMilestone.title}`}
-            </Text>
-          </View>
-          <CozyBadge
-            label={formatDurationCompact(milestoneProgress.totalReclaimedMinutes)}
-            tone="primary"
-          />
-        </View>
-
-        <CozyProgressBar progress={milestoneProgress.progressToNext} color={palette.primary} />
-
-        <View style={styles.milestoneFooter}>
-          <Text style={[styles.catMeta, { color: palette.textMuted }]}>
-            Next: {milestoneProgress.nextMilestone.title} (
-            {formatDurationCompact(milestoneProgress.nextMilestone.minutesRequired)})
-          </Text>
-          <Text style={[styles.milestonePct, { color: palette.primary }]}>
-            {Math.round(milestoneProgress.progressToNext * 100)}%
-          </Text>
-        </View>
-      </CozyCard>
-
-      {/* Daily Motivation Quote Card */}
-      <SectionHeader title="Quiet Reminder" subtitle="Tap for another gentle nudge" />
       <Pressable onPress={() => setQuoteIdx((i) => i + 1)}>
         <CozyCard style={{ gap: 10 }}>
-          <View style={styles.quoteTop}>
-            <ShieldCheck size={16} color={palette.accent} />
-            <Text style={[styles.quoteTag, { color: palette.accent }]}>
-              {preferences.quoteTone.toUpperCase()} TONE
-            </Text>
-          </View>
-          <Text style={[styles.quoteBody, { color: palette.text }]}>“{activeQuote.text}”</Text>
+          <Text style={[styles.quoteText, { color: palette.text }]}>“{activeQuote.text}”</Text>
           <View style={styles.quoteFooter}>
             <Text style={[styles.quoteAuthor, { color: palette.textMuted }]}>
               — {activeQuote.author}
             </Text>
-            <Zap size={14} color={palette.textMuted} />
+            <Text style={[styles.tapHint, { color: palette.textMuted }]}>Tap for next</Text>
           </View>
         </CozyCard>
       </Pressable>
+
+      {/* Quick Coach Shortcut */}
+      <CozyButton
+        label="Bored? Ask Stillness Coach for an offline idea"
+        variant="secondary"
+        icon={<Sparkles size={15} color={palette.accent} />}
+        onPress={() => router.push('/(tabs)/coach')}
+      />
+
+      <AppPickerModal
+        visible={pickerVisible}
+        initialCategoryId={pickerCategoryId}
+        onClose={() => setPickerVisible(false)}
+      />
+
+      <CategoryDetailModal
+        categoryId={selectedCategoryId}
+        onClose={() => setSelectedCategoryId(null)}
+        onAddApps={(catId) => handleOpenPicker(catId)}
+      />
 
       <InterventionPreviewModal
         visible={previewVisible}
@@ -429,138 +332,95 @@ export default function TodayScreen() {
         swapIdea={activeSwap}
         onClose={() => setPreviewVisible(false)}
       />
-
-      <CategoryDetailModal
-        categoryId={selectedCategoryId}
-        onClose={() => setSelectedCategoryId(null)}
-        onManageApps={() => router.push('/(tabs)/limits')}
-      />
     </CozyScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  headerRow: {
+  header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: Spacing.md,
   },
-  greeting: {
-    fontSize: 13,
-    fontWeight: '600',
-    letterSpacing: 0.3,
-  },
-  title: {
+  brand: {
     fontSize: 28,
     fontWeight: '700',
     letterSpacing: -0.6,
   },
-  statusStrip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    paddingVertical: Spacing.md,
+  tagline: {
+    fontSize: 13,
+    marginTop: 2,
   },
-  statusLeft: {
+  alertCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+    paddingVertical: 12,
+  },
+  alertText: {
     flex: 1,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '500',
   },
-  statusDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-  },
-  statusTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  statusSub: {
-    fontSize: 12,
-    marginTop: 1,
-  },
-  heroCard: {
-    gap: Spacing.lg,
-  },
-  heroTop: {
+  summaryRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.md,
   },
-  heroStats: {
+  statCol: {
     flex: 1,
-    gap: Spacing.md,
+    alignItems: 'center',
+    gap: 2,
   },
-  metricBlock: {
-    gap: 3,
+  statBig: {
+    fontSize: 26,
+    fontWeight: '700',
+    letterSpacing: -0.5,
   },
-  streakRow: {
+  statLabel: {
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  vDivider: {
+    width: 1,
+    height: 36,
+  },
+  paceRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  paceBtn: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: Radii.md,
+    alignItems: 'center',
+  },
+  paceInner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
   },
-  metricLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  metricValue: {
-    fontSize: 22,
-    fontWeight: '700',
-    letterSpacing: -0.4,
-  },
-  metricValueSm: {
-    fontSize: 20,
-    fontWeight: '700',
-    letterSpacing: -0.3,
-  },
-  metricSub: {
-    fontSize: 11,
-  },
-  dualMetricRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  metricDivider: {
-    height: 1,
-    width: '100%',
-  },
-  heroActions: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-  },
-  scheduleBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingVertical: Spacing.md,
-  },
-  scheduleTitle: {
+  paceText: {
     fontSize: 14,
     fontWeight: '700',
   },
-  scheduleSub: {
+  paceHint: {
     fontSize: 12,
-    marginTop: 1,
+    textAlign: 'center',
   },
-  iconChip: {
+  iconBtn: {
     width: 34,
     height: 34,
     borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  emptyText: {
-    fontSize: 14,
-  },
-  catHeader: {
+  catTop: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  catTitleRow: {
+  catLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -574,83 +434,42 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '700',
   },
-  catUsageRight: {
+  catRight: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
   },
-  catUsageText: {
+  catUsage: {
     fontSize: 14,
     fontWeight: '600',
   },
-  catFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  catMeta: {
+  catApps: {
     fontSize: 12,
-    flex: 1,
   },
-  quoteTop: {
+  previewLink: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 4,
   },
-  quoteTag: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.7,
+  previewText: {
+    fontSize: 13,
+    fontWeight: '600',
   },
-  quoteBody: {
-    fontSize: 16,
-    lineHeight: 24,
+  quoteText: {
+    fontSize: 17,
+    lineHeight: 26,
     fontWeight: '500',
   },
   quoteFooter: {
     flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
+    alignItems: 'center',
   },
   quoteAuthor: {
     fontSize: 13,
     fontWeight: '600',
   },
-  insightHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  insightIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  insightEyebrow: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.6,
-  },
-  insightTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    marginTop: 1,
-  },
-  insightBody: {
-    fontSize: 13,
-    lineHeight: 19,
-  },
-  milestoneFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  milestonePct: {
+  tapHint: {
     fontSize: 12,
-    fontWeight: '700',
   },
 });
